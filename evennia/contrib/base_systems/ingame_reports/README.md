@@ -53,20 +53,22 @@ The `manage reports` command allows staff to review and manage the various types
 
 This command will dynamically add aliases to itself based on the types of reports available, with each command string launching a menu for that particular report type. The aliases are built on the pattern `manage <report type>s` - by default, this means it makes `manage bugs`, `manage players`, and `manage ideas` available along with the default `manage reports`, and that e.g. `manage bugs` will launch the management menu for `bug`-type reports.
 
-Aside from reading over existing reports, the menu allows you to change the status of any given report. By default, the contrib includes two different status tags: `in progress` and `closed`.
+Aside from reading over existing reports, the menu allows you to change the status of any given report. By default, the contrib includes three different status tags: `in progress`, `rejected` and `closed`.
 
-> Note: A report is created with no status tags, which is considered "open"
+> Note: A report is created with no status tags, which is considered "open". A report stays in the list of open reports until it is marked as `closed`.
 
-If you want a different set of statuses for your reports, you can define the `INGAME_REPORT_STATUS_TAGS` to your list of statuses.
+If you want a different set of statuses for your reports, you can define the `INGAME_REPORT_STATUS_TAGS` to your list or tuple of statuses. The `closed` status is always available: if you leave it out, it is added to the end of your statuses.
 
 **Example**
 
 ```python
 # in server/conf/settings.py
 
-# this will allow for the statuses of 'in progress', 'rejected', and 'completed', without the contrib-default of 'closed'
+# this will allow for the statuses of 'in progress', 'rejected', 'completed' and 'closed'
 INGAME_REPORT_STATUS_TAGS = ('in progress', 'rejected', 'completed')
 ```
+
+The status tags are stored on the reports as you define them, in lowercase - like all tags, they are not case-sensitive. The menu is translated if your game uses another language, including the default statuses, but the stored tags stay the same - so the `closed` tag is always `closed`.
 
 ### Adding new types of reports
 

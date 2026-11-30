@@ -289,7 +289,7 @@ class CmdIdea(ReportCmdBase):
             if (
                 ideas := Msg.objects.search_message(sender=self.account, receiver=self.hub)
                 .order_by("-db_date_created")
-                .exclude(db_tags__db_key="closed")
+                .exclude(db_tags__db_key=menu._REPORT_STATUS_CLOSED_TAG)
             ):
                 # todo: use a paginated menu
                 self.msg(

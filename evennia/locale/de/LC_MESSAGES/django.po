@@ -336,12 +336,21 @@ msgid "Only CmdSets can be added to the cmdsethandler!"
 msgstr "Es können nur CmdSets zum cmdsethandler hinzugefügt werden!"
 
 #: contrib/base_systems/ingame_reports/menu.py:17
+msgid "in progress"
+msgstr "in Bearbeitung"
+
+#: contrib/base_systems/ingame_reports/menu.py:16
+msgid "rejected"
+msgstr "abgelehnt"
+
+#: contrib/base_systems/ingame_reports/menu.py:19
 msgid "closed"
 msgstr "geschlossen"
 
 #: contrib/base_systems/ingame_reports/menu.py:34
-msgid "Reports"
-msgstr "Berichte"
+#, python-brace-format
+msgid "{report_type} Reports"
+msgstr "{report_type}-Berichte"
 
 #: contrib/base_systems/ingame_reports/menu.py:35
 #, python-brace-format
@@ -353,21 +362,23 @@ msgstr "{hub_name} verwalten"
 msgid ""
 "(No {status} reports)\n"
 "{text}"
-msgstr "Keine {status} Berichte{text}"
+msgstr ""
+"(Keine Berichte mit Status \"{status}\")\n"
+"{text}"
 
 #: contrib/base_systems/ingame_reports/menu.py:52
 #, python-brace-format
 msgid "Managing {status} {hub_name}"
-msgstr "{status} {hub_name} verwalten"
+msgstr "{hub_name} verwalten (Status \"{status}\")"
 
 #: contrib/base_systems/ingame_reports/menu.py:62
 #, python-brace-format
 msgid "No open {hub_name} at the moment."
-msgstr "Keine offenen {hub_name} im Moment."
+msgstr "Im Moment gibt es keine offenen {hub_name}."
 
 #: contrib/base_systems/ingame_reports/menu.py:78
 msgid "|uF|nilter by status"
-msgstr "nach Status |uf|niltern"
+msgstr "Nach Status |uf|niltern"
 
 #: contrib/base_systems/ingame_reports/menu.py:86
 #, python-brace-format
@@ -401,7 +412,7 @@ msgstr "n"
 
 #: contrib/base_systems/ingame_reports/menu.py:116
 msgid "View which reports?"
-msgstr ""
+msgstr "Welche Berichte anzeigen?"
 
 #: contrib/base_systems/ingame_reports/menu.py:123
 msgid "All open reports"
@@ -435,7 +446,7 @@ msgstr "Als {tag} markieren"
 
 #: contrib/base_systems/ingame_reports/menu.py:176
 msgid "Manage another report"
-msgstr "Einen anderen Bericht verwalten."
+msgstr "Einen anderen Bericht verwalten"
 
 #: locks/lockhandler.py:242
 #, python-brace-format
