@@ -193,8 +193,10 @@ class CmdSchau(default_cmds.CmdLook):
     Verwendung:
       schau
       schau <Gegenstand>
+      schau <Detail>
 
-    Betrachtet deinen Aufenthaltsort oder etwas in deiner Nähe.
+    Betrachtet deinen Aufenthaltsort, etwas in deiner Nähe oder ein Detail
+    der Umgebung.
     """
 
     # Evennia's help for "look" also lists "look *<account>". That form does
@@ -204,15 +206,37 @@ class CmdSchau(default_cmds.CmdLook):
     aliases = ["schaue", "sieh", "betrachte", "b"]
     help_category = "Allgemein"
 
+    def look_detail(self):
+        """
+        Show a detail of the current room, something to look at that is not
+        an object. Rooms offer details with a `get_detail` method, as those
+        of Evennia's extended_room contrib do.
+
+        Returns:
+            bool: True if the room had a detail of this name.
+
+        """
+        get_detail = getattr(self.caller.location, "get_detail", None)
+        detail = get_detail(strip_article(self.args), looker=self.caller) if get_detail else None
+        if detail:
+            self.msg(detail)
+        return bool(detail)
+
     def func(self):
         """Handle the looking."""
         caller = self.caller
-        target = caller.search(self.args) if self.args else caller.location
-        if self.args and not target:
+        if not self.args:
+            target = caller.location
+            if not target:
+                caller.msg("Du bist nirgendwo, es gibt nichts zu sehen!")
+                return
+        elif not caller.search(self.args, quiet=True) and self.look_detail():
             return
-        if not target:
-            caller.msg("Du bist nirgendwo, es gibt nichts zu sehen!")
-            return
+        else:
+            # search again, now with the usual messages for none or several
+            target = caller.search(self.args)
+            if not target:
+                return
         self.msg(text=(caller.at_look(target), {"type": "look"}), options=None)
 
 

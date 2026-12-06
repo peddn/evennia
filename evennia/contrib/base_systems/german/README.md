@@ -15,6 +15,9 @@ Players can search with articles and inflected forms (`schau den rostigen
 Dolch`, `schau die Dolche`) and use `ich`, `mich`, `mir` and `hier` like `me`
 and `here`.
 
+`schau` also shows details of rooms that have a `get_detail` method, like
+the rooms of the `extended_room` contrib: `schau brunnen`.
+
 ## Installation
 
 Add the mixin to `ObjectParent`, which all your objects, characters, rooms
@@ -101,6 +104,15 @@ obj.get_numbered_name(3, looker, case="dat", return_string=True)                
 ```
 
 The grammar itself is available as the plain function `grammar.noun_phrase`.
+
+## Working with other contribs
+
+The mixin overrides these hooks: `get_numbered_name`, the search hooks
+`get_search_query_replacement`, `get_search_direct_match` and
+`get_search_result`, and `get_display_things`. It combines with anything
+that leaves those alone, for example the `wilderness`, `xyzgrid` and
+`extended_room` rooms. Contribs that override the same hooks, like
+`rpsystem` and `clothing`, need to be merged by hand.
 
 ## Limitations
 

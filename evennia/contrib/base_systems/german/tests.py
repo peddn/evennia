@@ -16,6 +16,7 @@ from evennia import (
     DefaultRoom,
     create_object,
 )
+from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
@@ -148,6 +149,10 @@ class GermanExit(GermanObjectMixin, DefaultExit):
     """Test typeclass."""
 
 
+class GermanExtendedRoom(GermanObjectMixin, ExtendedRoom):
+    """Test typeclass, a room with details."""
+
+
 class TestGermanCommands(BaseEvenniaCommandTest):
     """Mixin and commands against real objects."""
 
@@ -250,6 +255,26 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             self.assertFalse(self.obj1.attributes.has(name), name)
         self.assertEqual(self.obj1.get_numbered_name(1, self.char2)[0], "Dolch")
         self.call(CmdGrammatik(), "/löschen Dolch = m", "Verwendung: grammatik")
+
+    def test_schau_detail(self):
+        room = create_object(GermanExtendedRoom, key="Markt")
+        room.add_detail("brunnen", "Ein Becken aus grauem Stein.")
+        self.char2.location = self.obj1.location = room
+        self.call(CmdSchau(), "brunnen", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "den Brunnen", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "bru", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "einhorn", "Could not find 'einhorn'.", caller=self.char2)
+
+    def test_schau_object_before_detail(self):
+        room = create_object(GermanExtendedRoom, key="Markt")
+        room.add_detail("dolch", "Ein Detail, kein Ding.")
+        self.char2.location = self.obj1.location = room
+        self.obj1.db.desc = "Scharf ist er nicht mehr."
+        self.call(CmdSchau(), "Dolch", "Dolch\nScharf ist er nicht mehr.", caller=self.char2)
+
+    def test_schau_room_without_details(self):
+        self.assertFalse(hasattr(self.room1, "get_detail"))
+        self.call(CmdSchau(), "brunnen", "Could not find 'brunnen'.", caller=self.char2)
 
     def test_schau_alias(self):
         self.assertIn("b", CmdSchau.aliases)
