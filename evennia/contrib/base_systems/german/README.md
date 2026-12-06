@@ -11,8 +11,9 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte` |
 | `grammatik` | -        | builders set an object's grammar     |
 
-Players can search with articles and inflected adjectives (`schau den rostigen
-Dolch`) and use `ich`, `mich`, `mir` and `hier` like `me` and `here`.
+Players can search with articles and inflected forms (`schau den rostigen
+Dolch`, `schau die Dolche`) and use `ich`, `mich`, `mir` and `hier` like `me`
+and `here`.
 
 ## Installation
 
@@ -81,7 +82,11 @@ The grammar itself is available as the plain function `grammar.noun_phrase`.
 
 ## Limitations
 
-- Call `set_grammar` again after renaming an object.
+- Inflected forms are found among the things nearby. They are worked out
+  when searching and not stored. Global searches use the plain key, and so do
+  multimatch numbers: `Dolch-2`, not `rostigen Dolch-2`.
+- Give adjective stems as they look before an ending: "hoh" for "hoch",
+  "teur" for "teuer", "dunkl" for "dunkel".
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.

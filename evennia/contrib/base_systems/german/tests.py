@@ -18,7 +18,7 @@ from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
 from .german import CmdGrammatik, CmdSchau, GermanObjectMixin
-from .grammar import noun_phrase, strip_article
+from .grammar import matches_phrase, noun_phrase, strip_article
 
 
 class TestNounPhrase(TestCase):
@@ -96,6 +96,33 @@ class TestNounPhrase(TestCase):
         self.assertEqual(noun_phrase(**apfel), "zwei roter Äpfel")
         self.assertEqual(noun_phrase(**apfel, definite=True), "der zwei roten Äpfel")
 
+    def test_matches_phrase(self):
+        dolch = dict(noun="Dolch", gender="m", plural="Dolche", adjective="alt rostig")
+        for text in (
+            "Dolch",
+            "dolch",
+            "rostigen Dolch",
+            "alten rostigen Dolch",
+            "rostiger alter Dolch",
+            "Dolche",
+            "rostigen Dolchen",
+            "alten Dolchs",
+            "rostigem Dolch",
+        ):
+            self.assertTrue(matches_phrase(text, **dolch), text)
+        for text in ("roten Dolch", "rostigen", "Dolchx", "rostigen Dolch alten", ""):
+            self.assertFalse(matches_phrase(text, **dolch), text)
+
+    def test_matches_phrase_noun_forms(self):
+        drache = dict(noun="Drache", gender="m", plural="Drachen", oblique="Drachen")
+        self.assertTrue(matches_phrase("Drachen", **drache))
+        self.assertTrue(matches_phrase("Herzens", "Herz", gender="n", genitive="Herzens"))
+        self.assertFalse(matches_phrase("Lampes", "Lampe", gender="f", plural="Lampen"))
+        self.assertTrue(matches_phrase("Annas", "Anna"))
+        self.assertTrue(
+            matches_phrase("altes Schwert aus Stahl", "Schwert aus Stahl", adjective="alt")
+        )
+
     def test_strip_article(self):
         self.assertEqual(strip_article("den rostigen Dolch"), "rostigen Dolch")
         self.assertEqual(strip_article("Eine Lampe"), "Lampe")
@@ -161,7 +188,28 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.obj1.set_grammar("m", "Dolche", "alt rostig")
         for query in ("alten Dolch", "den rostigen Dolch", "alten rostigen Dolch"):
             self.assertEqual(self.char2.search(query), self.obj1)
-        self.assertIsNone(self.char2.search("rostigen alten Dolch", quiet=True) or None)
+        self.assertEqual(self.char2.search("rostigen alten Dolch"), self.obj1)
+        self.assertEqual(self.char2.search("roten Dolch", quiet=True), [])
+
+    def test_search_inflected_noun(self):
+        for query in ("Dolche", "den rostigen Dolchen", "des Dolchs"):
+            self.assertEqual(self.char2.search(query), self.obj1)
+
+    def test_search_stores_nothing(self):
+        self.assertEqual(self.obj1.aliases.all(), [])
+        self.obj1.key = "Messer"
+        self.assertEqual(self.char2.search("rostigen Messer"), self.obj1)
+        self.assertEqual(self.char2.search("rostigen Dolch", quiet=True), [])
+
+    def test_search_global_is_not_inflected(self):
+        self.assertEqual(self.char2.search("Dolch", global_search=True), self.obj1)
+        self.assertEqual(self.char2.search("rostigen Dolch", global_search=True, quiet=True), [])
+
+    def test_search_numbered(self):
+        second = create_object(GermanObject, key="Dolch", location=self.room1)
+        second.set_grammar("m", "Dolche", "rostig")
+        self.assertEqual(len(self.char2.search("rostigen Dolch", quiet=True)), 2)
+        self.assertEqual(self.char2.search("Dolch-2"), second)
 
     def test_schau_self_and_here(self):
         self.call(CmdSchau(), "mich", "Char2", caller=self.char2)
@@ -176,7 +224,12 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         )
         self.assertEqual(self.obj2.genitive, "Lampes")
         self.call(CmdGrammatik(), "Lampe = x", "Das Geschlecht muss m, f oder n sein.")
-        self.call(CmdGrammatik(), "", "Verwendung: grammatik")
+        self.call(
+            CmdGrammatik(),
+            "",
+            "Verwendung: grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektive>[, "
+            "<Beugung>[, <Genitiv>]]]]",
+        )
 
     @override_settings(
         BASE_OBJECT_TYPECLASS=f"{__name__}.GermanObject",

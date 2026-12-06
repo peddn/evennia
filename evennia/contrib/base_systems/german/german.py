@@ -12,10 +12,10 @@ from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty
 from evennia.utils.utils import iter_to_str
 
-from .grammar import noun_phrase, strip_article
+from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
-_ALIAS_CATEGORY = "german_grammar"
+_GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
 
 
 def _listing(title, names, end=""):
@@ -50,7 +50,7 @@ class GermanObjectMixin:
 
     def set_grammar(self, gender=None, plural=None, adjective=None, oblique=None, genitive=None):
         """
-        Set the grammar of this object's key. Call again after renaming it.
+        Set the grammar of this object's key.
 
         Args:
             gender (str, optional): One of "m", "f" or "n". `None` for proper names.
@@ -62,24 +62,9 @@ class GermanObjectMixin:
             genitive (str, optional): Genitive singular, if it is irregular,
                 like "Herzens".
 
-        Notes:
-            This also stores aliases so the object is found by its inflected
-            forms, like "rostigen Dolch" or "alten rostigen Dolch".
-
         """
         self.gender, self.plural, self.adjective = gender, plural, adjective
         self.oblique, self.genitive = oblique, genitive
-        stems = (adjective or "").split()
-        groups = dict.fromkeys([(stem,) for stem in stems] + [tuple(stems)] * bool(stems))
-        nouns = [self.key] + ([oblique] if oblique else [])
-        forms = nouns[1:] + [
-            " ".join([*(f"{stem}{ending}" for stem in group), noun])
-            for noun in nouns
-            for group in groups
-            for ending in ("e", "er", "es", "en")
-        ]
-        self.aliases.clear(category=_ALIAS_CATEGORY)
-        self.aliases.batch_add(*((form, _ALIAS_CATEGORY) for form in forms))
 
     def get_numbered_name(self, count, looker, **kwargs):
         """
@@ -147,6 +132,38 @@ class GermanObjectMixin:
         if isinstance(searchdata, str):
             searchdata = _SELF_WORDS.get(searchdata.lower(), searchdata)
         return super().get_search_direct_match(searchdata, **kwargs)
+
+    def get_search_result(self, searchdata, candidates=None, **kwargs):
+        """
+        Evennia hook, doing the actual search. If the normal search by key
+        and alias finds nothing nearby, this looks for inflected forms like
+        "rostigen Dolchen". These are worked out from the grammar of each
+        candidate, nothing is stored for them.
+
+        Args:
+            searchdata (str): The search string.
+            candidates (list, optional): Objects to search among.
+            **kwargs: Same as for the parent method.
+
+        Returns:
+            queryset or list: The matching objects.
+
+        Notes:
+            Global searches have no candidates and only find the uninflected
+            key, as do searches by attribute, typeclass or tag. Multimatch
+            numbers are used with the key, like "Dolch-2".
+
+        """
+        results = super().get_search_result(searchdata, candidates=candidates, **kwargs)
+        if results or not candidates or not isinstance(searchdata, str):
+            return results
+        if any(kwargs.get(limit) for limit in ("attribute_name", "typeclass", "tags")):
+            return results
+        return [
+            obj
+            for obj in candidates
+            if matches_phrase(searchdata, obj.key, *(getattr(obj, name, None) for name in _GRAMMAR))
+        ]
 
     def get_display_exits(self, looker, **kwargs):
         """
@@ -259,7 +276,8 @@ class CmdGrammatik(default_cmds.MuxCommand):
         """Set or show the grammar."""
         if not self.lhs:
             self.msg(
-                "Verwendung: grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektiv>]]"
+                "Verwendung: grammatik <Gegenstand> = <Geschlecht>"
+                "[, <Mehrzahl>[, <Adjektive>[, <Beugung>[, <Genitiv>]]]]"
             )
             return
         obj = self.caller.search(self.lhs)
