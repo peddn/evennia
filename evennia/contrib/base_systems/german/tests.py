@@ -231,13 +231,8 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.assertEqual(len(self.char2.search("rostigen Dolch", quiet=True)), 2)
         self.assertEqual(self.char2.search("Dolch-2"), second)
 
-    def test_schau_an(self):
-        self.obj1.db.desc = "Scharf ist er nicht mehr."
-        for query in ("den Dolch an", "den rostigen Dolch AN", "Dolch  an "):
-            self.call(CmdSchau(), query, "Dolch\nScharf ist er nicht mehr.", caller=self.char2)
-        self.call(CmdSchau(), "an", "Could not find 'an'.", caller=self.char2)
-        self.obj2.key = "Kran"
-        self.call(CmdSchau(), "Kran", "Kran", caller=self.char2)
+    def test_schau_takes_no_trailing_particle(self):
+        self.call(CmdSchau(), "den Dolch an", "Could not find 'Dolch an'.", caller=self.char2)
 
     def test_schau_help_has_no_account_form(self):
         self.assertNotIn("*<Konto>", CmdSchau.__doc__)

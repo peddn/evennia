@@ -8,7 +8,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 
 | Command     | Replaces | Notes                                                               |
 | ----------- | -------- | ------------------------------------------------------------------- |
-| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`; also `schau <thing> an` |
+| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`                           |
 | `grammatik` | -        | builders set, show and remove an object's grammar                   |
 
 Players can search with articles and inflected forms (`schau den rostigen
@@ -107,6 +107,9 @@ The grammar itself is available as the plain function `grammar.noun_phrase`.
 - Inflected forms are found among the things nearby. They are worked out
   when searching and not stored. Global searches use the plain key, and so do
   multimatch numbers: `2. Dolch` (or `Dolch-2`), not `2. rostigen Dolch`.
+- Commands follow Evennia's form of a command word and its arguments.
+  Trailing verb particles are not understood: `schau Dolch`, not `schau
+  den Dolch an`.
 - Give adjective stems as they look before an ending: "hoh" for "hoch",
   "teur" for "teuer", "dunkl" for "dunkel".
 - English default commands keep working, but they do not ask for a case and

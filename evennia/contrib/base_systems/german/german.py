@@ -193,7 +193,6 @@ class CmdSchau(default_cmds.CmdLook):
     Verwendung:
       schau
       schau <Gegenstand>
-      schau <Gegenstand> an
 
     Betrachtet deinen Aufenthaltsort oder etwas in deiner Nähe.
     """
@@ -204,13 +203,6 @@ class CmdSchau(default_cmds.CmdLook):
     key = "schau"
     aliases = ["schaue", "sieh", "betrachte", "b"]
     help_category = "Allgemein"
-
-    def parse(self):
-        """Drop the trailing "an" of "schau den Dolch an"."""
-        super().parse()
-        *words, last = self.args.split() or [""]
-        if words and last.lower() == "an":
-            self.args = " ".join(words)
 
     def func(self):
         """Handle the looking."""
