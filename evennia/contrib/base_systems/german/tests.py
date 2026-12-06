@@ -271,6 +271,9 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.char2.location = self.obj1.location = room
         self.obj1.db.desc = "Scharf ist er nicht mehr."
         self.call(CmdSchau(), "Dolch", "Dolch\nScharf ist er nicht mehr.", caller=self.char2)
+        # several objects ask which one is meant, the detail stays hidden
+        create_object(GermanObject, key="Dolch", location=room)
+        self.call(CmdSchau(), "Dolch", "More than one match for 'Dolch'", caller=self.char2)
 
     def test_schau_room_without_details(self):
         self.assertFalse(hasattr(self.room1, "get_detail"))
