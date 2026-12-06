@@ -35,7 +35,9 @@ class GermanObjectMixin:
 
     def set_grammar(self, gender=None, plural=None, adjective=None, oblique=None, genitive=None):
         """
-        Set the grammar of this object's key.
+        Set the grammar of this object's key. Only what is given is stored,
+        everything else is removed, so calling this without arguments
+        leaves no trace of grammar on the object.
 
         Args:
             gender (str, optional): One of "m", "f" or "n". `None` for proper names.
@@ -48,8 +50,11 @@ class GermanObjectMixin:
                 like "Herzens".
 
         """
-        self.gender, self.plural, self.adjective = gender, plural, adjective
-        self.oblique, self.genitive = oblique, genitive
+        for name, value in zip(_GRAMMAR, (gender, plural, adjective, oblique, genitive)):
+            if value:
+                setattr(self, name, value)
+            else:
+                self.attributes.remove(name)
 
     def get_numbered_name(self, count, looker, **kwargs):
         """
@@ -189,11 +194,13 @@ class CmdSchau(default_cmds.CmdLook):
       schau
       schau <Gegenstand>
       schau <Gegenstand> an
-      schau *<Konto>
 
     Betrachtet deinen Aufenthaltsort oder etwas in deiner Nähe.
     """
 
+    # Evennia's help for "look" also lists "look *<account>". That form does
+    # not work there either (it is searched for as an object named
+    # "*<account>"), so it is left out here.
     key = "schau"
     aliases = ["schaue", "sieh", "betrachte", "b"]
     help_category = "Allgemein"
@@ -224,6 +231,7 @@ class CmdGrammatik(default_cmds.MuxCommand):
     Verwendung:
       grammatik <Gegenstand>
       grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektive>[, <Beugung>[, <Genitiv>]]]]
+      grammatik/löschen <Gegenstand>
 
     Beispiele:
       grammatik Dolch = m, Dolche, alt rostig
@@ -234,16 +242,19 @@ class CmdGrammatik(default_cmds.MuxCommand):
     Leerzeichen getrennt angegeben ("rostig", "teur"). Die Beugung ist nur für
     Wörter nötig, die außerhalb des Nominativs eine Endung bekommen ("der
     Drache", aber "den Drachen"), der Genitiv nur, wenn er unregelmäßig ist.
-    Ohne Angaben wird die aktuelle Grammatik angezeigt.
+    Ohne Angaben wird die aktuelle Grammatik angezeigt. Mit /löschen wird sie
+    restlos entfernt, der Gegenstand hat dann wieder keinen Artikel.
     """
 
     key = "grammatik"
+    switch_options = ("löschen",)
     locks = "cmd:perm(Builder)"
     help_category = "Building"
 
     def func(self):
         """Set or show the grammar."""
-        if not self.lhs:
+        delete = "löschen" in self.switches
+        if not self.lhs or (delete and self.rhs):
             self.msg(
                 "Verwendung: grammatik <Gegenstand> = <Geschlecht>"
                 "[, <Mehrzahl>[, <Adjektive>[, <Beugung>[, <Genitiv>]]]]"
@@ -251,6 +262,10 @@ class CmdGrammatik(default_cmds.MuxCommand):
             return
         obj = self.caller.search(self.lhs)
         if not obj:
+            return
+        if delete:
+            obj.set_grammar()
+            self.msg(f"Grammatik von {obj.key} entfernt.")
             return
         if self.rhs:
             gender, *rest = (part.strip() or None for part in self.rhs.split(","))

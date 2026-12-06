@@ -6,10 +6,10 @@ German versions of player commands that work next to the English ones, with
 grammatically correct names for the things they mention: "Du siehst: einen
 rostigen Dolch, zwei Lampen und eine Truhe."
 
-| Command     | Replaces | Notes                                |
-| ----------- | -------- | ------------------------------------ |
+| Command     | Replaces | Notes                                                               |
+| ----------- | -------- | ------------------------------------------------------------------- |
 | `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`; also `schau <thing> an` |
-| `grammatik` | -        | builders set an object's grammar     |
+| `grammatik` | -        | builders set, show and remove an object's grammar                   |
 
 Players can search with articles and inflected forms (`schau den rostigen
 Dolch`, `schau die Dolche`) and use `ich`, `mich`, `mir` and `hier` like `me`
@@ -87,7 +87,9 @@ herz.set_grammar("n", "Herzen", genitive="Herzens")    # only for irregular geni
 Without `genitive`, the genitive is the `oblique` form or else the noun with
 "-s" ("-es" after s, ß, x, z); feminine nouns stay unchanged.
 
-In-game, builders use `grammatik Dolch = m, Dolche, alt rostig`. An object without
+In-game, builders use `grammatik Dolch = m, Dolche, alt rostig`, and
+`grammatik/löschen Dolch` (or `set_grammar()` without arguments) to remove it
+again without a trace. An object without
 a gender is shown without article, as proper names should be.
 
 Your own commands get inflected names from the standard Evennia hook:

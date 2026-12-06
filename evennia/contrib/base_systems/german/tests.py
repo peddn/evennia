@@ -239,6 +239,23 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.obj2.key = "Kran"
         self.call(CmdSchau(), "Kran", "Kran", caller=self.char2)
 
+    def test_schau_help_has_no_account_form(self):
+        self.assertNotIn("*<Konto>", CmdSchau.__doc__)
+
+    def test_set_grammar_stores_only_what_is_given(self):
+        self.assertTrue(self.obj2.attributes.has("gender"))
+        self.assertFalse(self.obj2.attributes.has("adjective"))
+        self.obj1.set_grammar("m", "Dolche")
+        self.assertFalse(self.obj1.attributes.has("adjective"))
+        self.assertEqual(self.obj1.get_numbered_name(1, self.char2)[0], "ein Dolch")
+
+    def test_grammatik_delete(self):
+        self.call(CmdGrammatik(), "/löschen Dolch", "Grammatik von Dolch entfernt.")
+        for name in ("gender", "plural", "adjective", "oblique", "genitive"):
+            self.assertFalse(self.obj1.attributes.has(name), name)
+        self.assertEqual(self.obj1.get_numbered_name(1, self.char2)[0], "Dolch")
+        self.call(CmdGrammatik(), "/löschen Dolch = m", "Verwendung: grammatik")
+
     def test_schau_alias(self):
         self.assertIn("b", CmdSchau.aliases)
 
