@@ -90,6 +90,10 @@ herz.set_grammar("n", "Herzen", genitive="Herzens")    # only for irregular geni
 Without `genitive`, the genitive is the `oblique` form or else the noun with
 "-s" ("-es" after s, ß, x, z); feminine nouns stay unchanged.
 
+In a name of several words, the first word is the noun that gets inflected:
+"Schwert aus Stahl" becomes "des Schwerts aus Stahl". Adjectives do not
+belong in the key, they go into the grammar.
+
 In-game, builders use `grammatik Dolch = m, Dolche, alt rostig`, and
 `grammatik/löschen Dolch` (or `set_grammar()` without arguments) to remove it
 again without a trace. An object without

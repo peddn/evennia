@@ -46,6 +46,23 @@ _ARTICLES = {
 }
 
 
+def _inflect_head(noun, inflect):
+    """
+    Change the first word of a noun, the part that is inflected in names
+    of several words like "Schwert aus Stahl".
+
+    Args:
+        noun (str): One or more words.
+        inflect (callable): Gets the first word, returns its new form.
+
+    Returns:
+        str: The noun with its first word changed.
+
+    """
+    head, space, rest = noun.partition(" ")
+    return inflect(head) + space + rest
+
+
 def noun_phrase(
     noun,
     gender=None,
@@ -61,7 +78,9 @@ def noun_phrase(
     Build a German noun phrase with article, adjective and number.
 
     Args:
-        noun (str): The noun in nominative singular, like "Dolch".
+        noun (str): The noun in nominative singular, like "Dolch". In a name
+            of several words, like "Schwert aus Stahl", the first word is
+            the one that is inflected.
         gender (str, optional): One of "m", "f" or "n". Without it, a single
             thing gets no article or adjective (as for proper names).
         plural (str, optional): Nominative plural, like "Dolche". Defaults to `noun`.
@@ -83,7 +102,11 @@ def noun_phrase(
         if case == "gen":
             # suffix after a normal ending and after a sibilant
             suffixes = {None: ("s", "'"), "f": ("", "")}.get(gender, ("s", "es"))
-            noun = genitive or oblique or noun + suffixes[noun.endswith(_SIBILANTS)]
+            noun = (
+                genitive
+                or oblique
+                or _inflect_head(noun, lambda head: head + suffixes[head.endswith(_SIBILANTS)])
+            )
         elif case != "nom":
             noun = oblique or noun
         if not gender:
@@ -96,8 +119,8 @@ def noun_phrase(
         article = f"{_DEFINITE[case][3]} {number}" if definite else number
         ending = "en" if definite else _ENDINGS_PLURAL[case]
         noun = plural or noun
-        if case == "dat" and noun[-1] not in "ns":
-            noun += "n"
+        if case == "dat":
+            noun = _inflect_head(noun, lambda head: head if head[-1] in "ns" else head + "n")
     return " ".join([article, *(f"{stem}{ending}" for stem in (adjective or "").split()), noun])
 
 
