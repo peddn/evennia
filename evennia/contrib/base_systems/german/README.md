@@ -8,7 +8,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 
 | Command     | Replaces | Notes                                |
 | ----------- | -------- | ------------------------------------ |
-| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte` |
+| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`; also `schau <thing> an` |
 | `grammatik` | -        | builders set an object's grammar     |
 
 Players can search with articles and inflected forms (`schau den rostigen

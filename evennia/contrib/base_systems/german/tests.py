@@ -231,6 +231,17 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.assertEqual(len(self.char2.search("rostigen Dolch", quiet=True)), 2)
         self.assertEqual(self.char2.search("Dolch-2"), second)
 
+    def test_schau_an(self):
+        self.obj1.db.desc = "Scharf ist er nicht mehr."
+        for query in ("den Dolch an", "den rostigen Dolch AN", "Dolch  an "):
+            self.call(CmdSchau(), query, "Dolch\nScharf ist er nicht mehr.", caller=self.char2)
+        self.call(CmdSchau(), "an", "Could not find 'an'.", caller=self.char2)
+        self.obj2.key = "Kran"
+        self.call(CmdSchau(), "Kran", "Kran", caller=self.char2)
+
+    def test_schau_alias(self):
+        self.assertIn("b", CmdSchau.aliases)
+
     def test_schau_self_and_here(self):
         self.call(CmdSchau(), "mich", "Char2", caller=self.char2)
         self.call(CmdSchau(), "hier", "Room", caller=self.char2)
