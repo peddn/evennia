@@ -340,13 +340,15 @@ class WildernessScript(DefaultScript):
             # it's from another wilderness, or no wilderness
             from_outside = True
 
-        # check if we have a room at the new coordinates already
-        room = self.db.rooms.get(new_coordinates)
-
         if not from_outside:
             # the old room is in the same wilderness
             # free up the old room if it's no longer needed
             self._destroy_room(old_room)
+
+        # check if we have a room at the new coordinates already. This must come
+        # after freeing the old room: if obj moves to the coordinates it is
+        # already at, that room may just have been put away
+        room = self.db.rooms.get(new_coordinates)
 
         if not room:
             # we need claim a new room
@@ -505,7 +507,7 @@ class WildernessRoom(DefaultRoom):
         """
         return self.ndb.active_coordinates
 
-    def at_object_receive(self, moved_obj, source_location):
+    def at_object_receive(self, moved_obj, source_location, move_type="move", **kwargs):
         """
         Called after an object has been moved into this object. This is a
         default Evennia hook.
@@ -513,6 +515,9 @@ class WildernessRoom(DefaultRoom):
         Args:
             moved_obj (Object): The object moved into this one.
             source_location (Object): Where `moved_obj` came from.
+            move_type (str): The type of move. "give", "traverse", etc.
+            **kwargs (dict): Arbitrary, optional arguments for users
+                overriding the call (unused by default).
         """
         if isinstance(moved_obj, WildernessExit):
             # Ignore exits looping back to themselves: those are the regular
