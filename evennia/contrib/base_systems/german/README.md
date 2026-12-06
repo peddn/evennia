@@ -6,13 +6,17 @@ German versions of player commands that work next to the English ones, with
 grammatically correct names for the things they mention: "Du siehst: einen
 rostigen Dolch, zwei Lampen und eine Truhe."
 
-| Command     | Replaces | Notes                                |
-| ----------- | -------- | ------------------------------------ |
-| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte` |
-| `grammatik` | -        | builders set an object's grammar     |
+| Command     | Replaces | Notes                                                               |
+| ----------- | -------- | ------------------------------------------------------------------- |
+| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`                           |
+| `grammatik` | -        | builders set, show and remove an object's grammar                   |
 
-Players can search with articles and inflected adjectives (`schau den rostigen
-Dolch`) and use `ich`, `mich`, `mir` and `hier` like `me` and `here`.
+Players can search with articles and inflected forms (`schau den rostigen
+Dolch`, `schau die Dolche`) and use `ich`, `mich`, `mir` and `hier` like `me`
+and `here`.
+
+`schau` also shows details of rooms that have a `get_detail` method, like
+the rooms of the `extended_room` contrib: `schau brunnen`.
 
 ## Installation
 
@@ -39,8 +43,28 @@ class CharacterCmdSet(default_cmds.CharacterCmdSet):
         self.add(GermanCmdSet)
 ```
 
-For the strings Evennia translates itself, also set `USE_I18N = True` and
-`LANGUAGE_CODE = "de"` in your settings.
+### Recommended settings
+
+The contrib only adds what Evennia cannot do itself. For the full effect,
+let Evennia do the rest:
+
+```python
+# in mygame/server/conf/settings.py
+
+# Evennia's own German texts, like "Ausgänge:", "Du siehst:" and
+# "Kann 'Besen' nicht finden."
+USE_I18N = True
+LANGUAGE_CODE = "de"
+
+# pick one of several same-named things as "2. Apfel" instead of "Apfel-2"
+SEARCH_MULTIMATCH_REGEX = r"^(?P<number>[0-9]+)\.\s*(?P<name>.*)(?P<args>)$"
+SEARCH_MULTIMATCH_TEMPLATE = " {number}. {name}{aliases}{info}\n"
+```
+
+Without the first two, the room description keeps Evennia's English labels:
+"You see: einen rostigen Dolch". With the last two, players can type `schau
+den 2. Apfel`; note that these apply to all commands of the game and replace
+the `Apfel-2` form.
 
 ## Example world
 
@@ -66,7 +90,9 @@ herz.set_grammar("n", "Herzen", genitive="Herzens")    # only for irregular geni
 Without `genitive`, the genitive is the `oblique` form or else the noun with
 "-s" ("-es" after s, ß, x, z); feminine nouns stay unchanged.
 
-In-game, builders use `grammatik Dolch = m, Dolche, alt rostig`. An object without
+In-game, builders use `grammatik Dolch = m, Dolche, alt rostig`, and
+`grammatik/löschen Dolch` (or `set_grammar()` without arguments) to remove it
+again without a trace. An object without
 a gender is shown without article, as proper names should be.
 
 Your own commands get inflected names from the standard Evennia hook:
@@ -79,9 +105,25 @@ obj.get_numbered_name(3, looker, case="dat", return_string=True)                
 
 The grammar itself is available as the plain function `grammar.noun_phrase`.
 
+## Working with other contribs
+
+The mixin overrides these hooks: `get_numbered_name`, the search hooks
+`get_search_query_replacement`, `get_search_direct_match` and
+`get_search_result`, and `get_display_things`. It combines with anything
+that leaves those alone, for example the `wilderness`, `xyzgrid` and
+`extended_room` rooms. Contribs that override the same hooks, like
+`rpsystem` and `clothing`, need to be merged by hand.
+
 ## Limitations
 
-- Call `set_grammar` again after renaming an object.
+- Inflected forms are found among the things nearby. They are worked out
+  when searching and not stored. Global searches use the plain key, and so do
+  multimatch numbers: `2. Dolch` (or `Dolch-2`), not `2. rostigen Dolch`.
+- Commands follow Evennia's form of a command word and its arguments.
+  Trailing verb particles are not understood: `schau Dolch`, not `schau
+  den Dolch an`.
+- Give adjective stems as they look before an ending: "hoh" for "hoch",
+  "teur" for "teuer", "dunkl" for "dunkel".
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.

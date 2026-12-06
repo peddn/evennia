@@ -4,8 +4,10 @@ Tests for the German contrib.
 """
 
 from unittest import TestCase
+from unittest.mock import patch
 
 from django.test import override_settings
+from django.utils.translation import trans_real
 
 from evennia import (
     DefaultCharacter,
@@ -14,11 +16,12 @@ from evennia import (
     DefaultRoom,
     create_object,
 )
+from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
 from .german import CmdGrammatik, CmdSchau, GermanObjectMixin
-from .grammar import noun_phrase, strip_article
+from .grammar import matches_phrase, noun_phrase, strip_article
 
 
 class TestNounPhrase(TestCase):
@@ -96,6 +99,33 @@ class TestNounPhrase(TestCase):
         self.assertEqual(noun_phrase(**apfel), "zwei roter Äpfel")
         self.assertEqual(noun_phrase(**apfel, definite=True), "der zwei roten Äpfel")
 
+    def test_matches_phrase(self):
+        dolch = dict(noun="Dolch", gender="m", plural="Dolche", adjective="alt rostig")
+        for text in (
+            "Dolch",
+            "dolch",
+            "rostigen Dolch",
+            "alten rostigen Dolch",
+            "rostiger alter Dolch",
+            "Dolche",
+            "rostigen Dolchen",
+            "alten Dolchs",
+            "rostigem Dolch",
+        ):
+            self.assertTrue(matches_phrase(text, **dolch), text)
+        for text in ("roten Dolch", "rostigen", "Dolchx", "rostigen Dolch alten", ""):
+            self.assertFalse(matches_phrase(text, **dolch), text)
+
+    def test_matches_phrase_noun_forms(self):
+        drache = dict(noun="Drache", gender="m", plural="Drachen", oblique="Drachen")
+        self.assertTrue(matches_phrase("Drachen", **drache))
+        self.assertTrue(matches_phrase("Herzens", "Herz", gender="n", genitive="Herzens"))
+        self.assertFalse(matches_phrase("Lampes", "Lampe", gender="f", plural="Lampen"))
+        self.assertTrue(matches_phrase("Annas", "Anna"))
+        self.assertTrue(
+            matches_phrase("altes Schwert aus Stahl", "Schwert aus Stahl", adjective="alt")
+        )
+
     def test_strip_article(self):
         self.assertEqual(strip_article("den rostigen Dolch"), "rostigen Dolch")
         self.assertEqual(strip_article("Eine Lampe"), "Lampe")
@@ -117,6 +147,10 @@ class GermanRoom(GermanObjectMixin, DefaultRoom):
 
 class GermanExit(GermanObjectMixin, DefaultExit):
     """Test typeclass."""
+
+
+class GermanExtendedRoom(GermanObjectMixin, ExtendedRoom):
+    """Test typeclass, a room with details."""
 
 
 class TestGermanCommands(BaseEvenniaCommandTest):
@@ -147,10 +181,28 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(
             CmdSchau(),
             "",
-            "Room\nroom_desc\nAusgänge: out\nPersonen: Char\n"
-            "Du siehst: einen rostigen Dolch, zwei Lampen und Stein.",
+            "Room\nroom_desc\nExits: out\nCharacters: Char\n"
+            "You see: einen rostigen Dolch, zwei Lampen, and Stein",
             caller=self.char2,
         )
+
+    def test_schau_room_translated(self):
+        # the test settings have no translations, so they are switched on by hand
+        trans_real.activate("de")
+        self.addCleanup(trans_real.deactivate)
+        create_object(GermanObject, key="Lampe", location=self.room1).set_grammar("f", "Lampen")
+        create_object(GermanObject, key="Stein", location=self.room1)
+        with (
+            patch("evennia.objects.objects._", trans_real.gettext),
+            patch("evennia.contrib.base_systems.german.german._", trans_real.gettext),
+        ):
+            self.call(
+                CmdSchau(),
+                "",
+                "Room\nroom_desc\nAusgänge: out\nPersonen: Char\n"
+                "Du siehst: einen rostigen Dolch, zwei Lampen und Stein",
+                caller=self.char2,
+            )
 
     def test_schau_object(self):
         self.obj1.db.desc = "Scharf ist er nicht mehr."
@@ -161,7 +213,74 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.obj1.set_grammar("m", "Dolche", "alt rostig")
         for query in ("alten Dolch", "den rostigen Dolch", "alten rostigen Dolch"):
             self.assertEqual(self.char2.search(query), self.obj1)
-        self.assertIsNone(self.char2.search("rostigen alten Dolch", quiet=True) or None)
+        self.assertEqual(self.char2.search("rostigen alten Dolch"), self.obj1)
+        self.assertEqual(self.char2.search("roten Dolch", quiet=True), [])
+
+    def test_search_inflected_noun(self):
+        for query in ("Dolche", "den rostigen Dolchen", "des Dolchs"):
+            self.assertEqual(self.char2.search(query), self.obj1)
+
+    def test_search_stores_nothing(self):
+        self.assertEqual(self.obj1.aliases.all(), [])
+        self.obj1.key = "Messer"
+        self.assertEqual(self.char2.search("rostigen Messer"), self.obj1)
+        self.assertEqual(self.char2.search("rostigen Dolch", quiet=True), [])
+
+    def test_search_global_is_not_inflected(self):
+        self.assertEqual(self.char2.search("Dolch", global_search=True), self.obj1)
+        self.assertEqual(self.char2.search("rostigen Dolch", global_search=True, quiet=True), [])
+
+    def test_search_numbered(self):
+        second = create_object(GermanObject, key="Dolch", location=self.room1)
+        second.set_grammar("m", "Dolche", "rostig")
+        self.assertEqual(len(self.char2.search("rostigen Dolch", quiet=True)), 2)
+        self.assertEqual(self.char2.search("Dolch-2"), second)
+
+    def test_schau_takes_no_trailing_particle(self):
+        self.call(CmdSchau(), "den Dolch an", "Could not find 'Dolch an'.", caller=self.char2)
+
+    def test_schau_help_has_no_account_form(self):
+        self.assertNotIn("*<Konto>", CmdSchau.__doc__)
+
+    def test_set_grammar_stores_only_what_is_given(self):
+        self.assertTrue(self.obj2.attributes.has("gender"))
+        self.assertFalse(self.obj2.attributes.has("adjective"))
+        self.obj1.set_grammar("m", "Dolche")
+        self.assertFalse(self.obj1.attributes.has("adjective"))
+        self.assertEqual(self.obj1.get_numbered_name(1, self.char2)[0], "ein Dolch")
+
+    def test_grammatik_delete(self):
+        self.call(CmdGrammatik(), "/löschen Dolch", "Grammatik von Dolch entfernt.")
+        for name in ("gender", "plural", "adjective", "oblique", "genitive"):
+            self.assertFalse(self.obj1.attributes.has(name), name)
+        self.assertEqual(self.obj1.get_numbered_name(1, self.char2)[0], "Dolch")
+        self.call(CmdGrammatik(), "/löschen Dolch = m", "Verwendung: grammatik")
+
+    def test_schau_detail(self):
+        room = create_object(GermanExtendedRoom, key="Markt")
+        room.add_detail("brunnen", "Ein Becken aus grauem Stein.")
+        self.char2.location = self.obj1.location = room
+        self.call(CmdSchau(), "brunnen", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "den Brunnen", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "bru", "Ein Becken aus grauem Stein.", caller=self.char2)
+        self.call(CmdSchau(), "einhorn", "Could not find 'einhorn'.", caller=self.char2)
+
+    def test_schau_object_before_detail(self):
+        room = create_object(GermanExtendedRoom, key="Markt")
+        room.add_detail("dolch", "Ein Detail, kein Ding.")
+        self.char2.location = self.obj1.location = room
+        self.obj1.db.desc = "Scharf ist er nicht mehr."
+        self.call(CmdSchau(), "Dolch", "Dolch\nScharf ist er nicht mehr.", caller=self.char2)
+        # several objects ask which one is meant, the detail stays hidden
+        create_object(GermanObject, key="Dolch", location=room)
+        self.call(CmdSchau(), "Dolch", "More than one match for 'Dolch'", caller=self.char2)
+
+    def test_schau_room_without_details(self):
+        self.assertFalse(hasattr(self.room1, "get_detail"))
+        self.call(CmdSchau(), "brunnen", "Could not find 'brunnen'.", caller=self.char2)
+
+    def test_schau_alias(self):
+        self.assertIn("b", CmdSchau.aliases)
 
     def test_schau_self_and_here(self):
         self.call(CmdSchau(), "mich", "Char2", caller=self.char2)
@@ -176,7 +295,12 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         )
         self.assertEqual(self.obj2.genitive, "Lampes")
         self.call(CmdGrammatik(), "Lampe = x", "Das Geschlecht muss m, f oder n sein.")
-        self.call(CmdGrammatik(), "", "Verwendung: grammatik")
+        self.call(
+            CmdGrammatik(),
+            "",
+            "Verwendung: grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektive>[, "
+            "<Beugung>[, <Genitiv>]]]]",
+        )
 
     @override_settings(
         BASE_OBJECT_TYPECLASS=f"{__name__}.GermanObject",
@@ -190,9 +314,9 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(
             CmdSchau(),
             "",
-            "Marktplatz\nEin staubiger Platz unter alten Linden.\nAusgänge: Norden\n"
-            "Du siehst: drei rote Äpfel, einen alten rostigen Dolch, zwei Lampen, Stein "
-            "und eine schwere Truhe.",
+            "Marktplatz\nEin staubiger Platz unter alten Linden.\nExits: Norden\n"
+            "You see: drei rote Äpfel, einen alten rostigen Dolch, zwei Lampen, Stein, "
+            "and eine schwere Truhe",
             caller=self.char2,
         )
         self.char2.execute_cmd("norden")

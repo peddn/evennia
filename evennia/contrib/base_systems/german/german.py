@@ -8,31 +8,16 @@ adjective endings for the things they mention. See the README for setup.
 
 """
 
+from django.utils.translation import gettext as _
+
 from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty
 from evennia.utils.utils import iter_to_str
 
-from .grammar import noun_phrase, strip_article
+from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
-_ALIAS_CATEGORY = "german_grammar"
-
-
-def _listing(title, names, end=""):
-    """
-    Format one line of a room description, like "Ausgänge: Norden und Osten".
-
-    Args:
-        title (str): What is listed.
-        names (iterable): The names to list.
-        end (str, optional): Added after the last name.
-
-    Returns:
-        str: The line, or an empty string if there are no names.
-
-    """
-    names = iter_to_str(names, endsep=" und")
-    return f"|w{title}:|n {names}{end}" if names else ""
+_GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
 
 
 class GermanObjectMixin:
@@ -50,7 +35,9 @@ class GermanObjectMixin:
 
     def set_grammar(self, gender=None, plural=None, adjective=None, oblique=None, genitive=None):
         """
-        Set the grammar of this object's key. Call again after renaming it.
+        Set the grammar of this object's key. Only what is given is stored,
+        everything else is removed, so calling this without arguments
+        leaves no trace of grammar on the object.
 
         Args:
             gender (str, optional): One of "m", "f" or "n". `None` for proper names.
@@ -62,24 +49,12 @@ class GermanObjectMixin:
             genitive (str, optional): Genitive singular, if it is irregular,
                 like "Herzens".
 
-        Notes:
-            This also stores aliases so the object is found by its inflected
-            forms, like "rostigen Dolch" or "alten rostigen Dolch".
-
         """
-        self.gender, self.plural, self.adjective = gender, plural, adjective
-        self.oblique, self.genitive = oblique, genitive
-        stems = (adjective or "").split()
-        groups = dict.fromkeys([(stem,) for stem in stems] + [tuple(stems)] * bool(stems))
-        nouns = [self.key] + ([oblique] if oblique else [])
-        forms = nouns[1:] + [
-            " ".join([*(f"{stem}{ending}" for stem in group), noun])
-            for noun in nouns
-            for group in groups
-            for ending in ("e", "er", "es", "en")
-        ]
-        self.aliases.clear(category=_ALIAS_CATEGORY)
-        self.aliases.batch_add(*((form, _ALIAS_CATEGORY) for form in forms))
+        for name, value in zip(_GRAMMAR, (gender, plural, adjective, oblique, genitive)):
+            if value:
+                setattr(self, name, value)
+            else:
+                self.attributes.remove(name)
 
     def get_numbered_name(self, count, looker, **kwargs):
         """
@@ -148,40 +123,43 @@ class GermanObjectMixin:
             searchdata = _SELF_WORDS.get(searchdata.lower(), searchdata)
         return super().get_search_direct_match(searchdata, **kwargs)
 
-    def get_display_exits(self, looker, **kwargs):
+    def get_search_result(self, searchdata, candidates=None, **kwargs):
         """
-        Evennia hook, the exits line of the description.
+        Evennia hook, doing the actual search. If the normal search by key
+        and alias finds nothing nearby, this looks for inflected forms like
+        "rostigen Dolchen". These are worked out from the grammar of each
+        candidate, nothing is stored for them.
 
         Args:
-            looker (DefaultObject): Object doing the looking.
-            **kwargs: Arbitrary data for use when overriding.
+            searchdata (str): The search string.
+            candidates (list, optional): Objects to search among.
+            **kwargs: Same as for the parent method.
 
         Returns:
-            str: The exits line.
+            queryset or list: The matching objects.
+
+        Notes:
+            Global searches have no candidates and only find the uninflected
+            key, as do searches by attribute, typeclass or tag. Multimatch
+            numbers are used with the key, like "Dolch-2".
 
         """
-        exits = self.filter_visible(self.contents_get(content_type="exit"), looker, **kwargs)
-        return _listing("Ausgänge", sorted(e.get_display_name(looker, **kwargs) for e in exits))
-
-    def get_display_characters(self, looker, **kwargs):
-        """
-        Evennia hook, the characters line of the description.
-
-        Args:
-            looker (DefaultObject): Object doing the looking.
-            **kwargs: Arbitrary data for use when overriding.
-
-        Returns:
-            str: The characters line.
-
-        """
-        chars = self.filter_visible(self.contents_get(content_type="character"), looker, **kwargs)
-        return _listing("Personen", (c.get_display_name(looker, **kwargs) for c in chars))
+        results = super().get_search_result(searchdata, candidates=candidates, **kwargs)
+        if results or not candidates or not isinstance(searchdata, str):
+            return results
+        if any(kwargs.get(limit) for limit in ("attribute_name", "typeclass", "tags")):
+            return results
+        return [
+            obj
+            for obj in candidates
+            if matches_phrase(searchdata, obj.key, *(getattr(obj, name, None) for name in _GRAMMAR))
+        ]
 
     def get_display_things(self, looker, **kwargs):
         """
-        Evennia hook, the things line of the description. Same-named things
-        are grouped, like "zwei Lampen".
+        Evennia hook, the things line of the description. Same as the
+        parent method, but with the names in the accusative: "Du siehst:
+        einen Dolch".
 
         Args:
             looker (DefaultObject): Object doing the looking.
@@ -196,11 +174,16 @@ class GermanObjectMixin:
             self.contents_get(content_type="object"), looker, **kwargs
         ):
             groups.setdefault(thing.get_display_name(looker, **kwargs), []).append(thing)
-        names = (
-            things[0].get_numbered_name(len(things), looker, key=name, case="akk")[len(things) > 1]
-            for name, things in sorted(groups.items())
+        names = iter_to_str(
+            (
+                things[0].get_numbered_name(len(things), looker, key=name, case="akk")[
+                    len(things) > 1
+                ]
+                for name, things in sorted(groups.items())
+            ),
+            endsep=_(", and"),
         )
-        return _listing("Du siehst", names, end=".")
+        return f"|w{_('You see')}:|n {names}" if names else ""
 
 
 class CmdSchau(default_cmds.CmdLook):
@@ -210,24 +193,50 @@ class CmdSchau(default_cmds.CmdLook):
     Verwendung:
       schau
       schau <Gegenstand>
-      schau *<Konto>
+      schau <Detail>
 
-    Betrachtet deinen Aufenthaltsort oder etwas in deiner Nähe.
+    Betrachtet deinen Aufenthaltsort, etwas in deiner Nähe oder ein Detail
+    der Umgebung.
     """
 
+    # Evennia's help for "look" also lists "look *<account>". That form does
+    # not work there either (it is searched for as an object named
+    # "*<account>"), so it is left out here.
     key = "schau"
-    aliases = ["schaue", "sieh", "betrachte"]
+    aliases = ["schaue", "sieh", "betrachte", "b"]
     help_category = "Allgemein"
+
+    def look_detail(self):
+        """
+        Show a detail of the current room, something to look at that is not
+        an object. Rooms offer details with a `get_detail` method, as those
+        of Evennia's extended_room contrib do.
+
+        Returns:
+            bool: True if the room had a detail of this name.
+
+        """
+        get_detail = getattr(self.caller.location, "get_detail", None)
+        detail = get_detail(strip_article(self.args), looker=self.caller) if get_detail else None
+        if detail:
+            self.msg(detail)
+        return bool(detail)
 
     def func(self):
         """Handle the looking."""
         caller = self.caller
-        target = caller.search(self.args) if self.args else caller.location
-        if self.args and not target:
+        if not self.args:
+            target = caller.location
+            if not target:
+                caller.msg("Du bist nirgendwo, es gibt nichts zu sehen!")
+                return
+        elif not caller.search(self.args, quiet=True) and self.look_detail():
             return
-        if not target:
-            caller.msg("Du bist nirgendwo, es gibt nichts zu sehen!")
-            return
+        else:
+            # search again, now with the usual messages for none or several
+            target = caller.search(self.args)
+            if not target:
+                return
         self.msg(text=(caller.at_look(target), {"type": "look"}), options=None)
 
 
@@ -238,6 +247,7 @@ class CmdGrammatik(default_cmds.MuxCommand):
     Verwendung:
       grammatik <Gegenstand>
       grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektive>[, <Beugung>[, <Genitiv>]]]]
+      grammatik/löschen <Gegenstand>
 
     Beispiele:
       grammatik Dolch = m, Dolche, alt rostig
@@ -248,22 +258,30 @@ class CmdGrammatik(default_cmds.MuxCommand):
     Leerzeichen getrennt angegeben ("rostig", "teur"). Die Beugung ist nur für
     Wörter nötig, die außerhalb des Nominativs eine Endung bekommen ("der
     Drache", aber "den Drachen"), der Genitiv nur, wenn er unregelmäßig ist.
-    Ohne Angaben wird die aktuelle Grammatik angezeigt.
+    Ohne Angaben wird die aktuelle Grammatik angezeigt. Mit /löschen wird sie
+    restlos entfernt, der Gegenstand hat dann wieder keinen Artikel.
     """
 
     key = "grammatik"
+    switch_options = ("löschen",)
     locks = "cmd:perm(Builder)"
     help_category = "Building"
 
     def func(self):
         """Set or show the grammar."""
-        if not self.lhs:
+        delete = "löschen" in self.switches
+        if not self.lhs or (delete and self.rhs):
             self.msg(
-                "Verwendung: grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektiv>]]"
+                "Verwendung: grammatik <Gegenstand> = <Geschlecht>"
+                "[, <Mehrzahl>[, <Adjektive>[, <Beugung>[, <Genitiv>]]]]"
             )
             return
         obj = self.caller.search(self.lhs)
         if not obj:
+            return
+        if delete:
+            obj.set_grammar()
+            self.msg(f"Grammatik von {obj.key} entfernt.")
             return
         if self.rhs:
             gender, *rest = (part.strip() or None for part in self.rhs.split(","))
