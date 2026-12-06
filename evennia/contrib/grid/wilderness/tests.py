@@ -167,3 +167,36 @@ class TestWilderness(BaseEvenniaTest):
         self.assertEqual(2, len(w.db.rooms))
         # and verify that obj1 is still at 1,1
         self.assertEqual(self.obj1.location, w.db.rooms[(1, 1)])
+
+    def test_move_to_registers_object(self):
+        wilderness.create_wilderness()
+        w = self.get_wilderness_script()
+        wilderness.enter_wilderness(self.char1, coordinates=(1, 2))
+        room = self.char1.location
+        self.obj1.location = self.char1
+
+        # dropping uses move_to, which calls at_object_receive with a move_type
+        self.assertTrue(self.obj1.move_to(room, quiet=True, move_type="drop"))
+        self.assertEqual(self.obj1.location, room)
+        self.assertEqual(w.itemcoordinates[self.obj1], (1, 2))
+
+        # the object comes back when the room is used for these coordinates again
+        w.move_obj(self.char1, (2, 2))
+        w.move_obj(self.char1, (1, 2))
+        self.assertEqual(self.obj1.location, self.char1.location)
+
+    def test_move_to_same_coordinates(self):
+        wilderness.create_wilderness()
+        w = self.get_wilderness_script()
+        wilderness.enter_wilderness(self.char1, coordinates=(1, 2))
+
+        # moving to where one already is must leave a working room
+        w.move_obj(self.char1, (1, 2))
+        room = self.char1.location
+        self.assertEqual(room.coordinates, (1, 2))
+        self.assertEqual(w.db.rooms[(1, 2)], room)
+        self.assertEqual(w.itemcoordinates[self.char1], (1, 2))
+
+        # entering again goes the same way
+        wilderness.enter_wilderness(self.char1, coordinates=(1, 2))
+        self.assertEqual(self.char1.location.coordinates, (1, 2))
