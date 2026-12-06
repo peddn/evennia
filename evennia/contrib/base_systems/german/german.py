@@ -8,6 +8,8 @@ adjective endings for the things they mention. See the README for setup.
 
 """
 
+from django.utils.translation import gettext as _
+
 from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty
 from evennia.utils.utils import iter_to_str
@@ -16,23 +18,6 @@ from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
-
-
-def _listing(title, names, end=""):
-    """
-    Format one line of a room description, like "Ausgänge: Norden und Osten".
-
-    Args:
-        title (str): What is listed.
-        names (iterable): The names to list.
-        end (str, optional): Added after the last name.
-
-    Returns:
-        str: The line, or an empty string if there are no names.
-
-    """
-    names = iter_to_str(names, endsep=" und")
-    return f"|w{title}:|n {names}{end}" if names else ""
 
 
 class GermanObjectMixin:
@@ -165,40 +150,11 @@ class GermanObjectMixin:
             if matches_phrase(searchdata, obj.key, *(getattr(obj, name, None) for name in _GRAMMAR))
         ]
 
-    def get_display_exits(self, looker, **kwargs):
-        """
-        Evennia hook, the exits line of the description.
-
-        Args:
-            looker (DefaultObject): Object doing the looking.
-            **kwargs: Arbitrary data for use when overriding.
-
-        Returns:
-            str: The exits line.
-
-        """
-        exits = self.filter_visible(self.contents_get(content_type="exit"), looker, **kwargs)
-        return _listing("Ausgänge", sorted(e.get_display_name(looker, **kwargs) for e in exits))
-
-    def get_display_characters(self, looker, **kwargs):
-        """
-        Evennia hook, the characters line of the description.
-
-        Args:
-            looker (DefaultObject): Object doing the looking.
-            **kwargs: Arbitrary data for use when overriding.
-
-        Returns:
-            str: The characters line.
-
-        """
-        chars = self.filter_visible(self.contents_get(content_type="character"), looker, **kwargs)
-        return _listing("Personen", (c.get_display_name(looker, **kwargs) for c in chars))
-
     def get_display_things(self, looker, **kwargs):
         """
-        Evennia hook, the things line of the description. Same-named things
-        are grouped, like "zwei Lampen".
+        Evennia hook, the things line of the description. Same as the
+        parent method, but with the names in the accusative: "Du siehst:
+        einen Dolch".
 
         Args:
             looker (DefaultObject): Object doing the looking.
@@ -213,11 +169,16 @@ class GermanObjectMixin:
             self.contents_get(content_type="object"), looker, **kwargs
         ):
             groups.setdefault(thing.get_display_name(looker, **kwargs), []).append(thing)
-        names = (
-            things[0].get_numbered_name(len(things), looker, key=name, case="akk")[len(things) > 1]
-            for name, things in sorted(groups.items())
+        names = iter_to_str(
+            (
+                things[0].get_numbered_name(len(things), looker, key=name, case="akk")[
+                    len(things) > 1
+                ]
+                for name, things in sorted(groups.items())
+            ),
+            endsep=_(", and"),
         )
-        return _listing("Du siehst", names, end=".")
+        return f"|w{_('You see')}:|n {names}" if names else ""
 
 
 class CmdSchau(default_cmds.CmdLook):

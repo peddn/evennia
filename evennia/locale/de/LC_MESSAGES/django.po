@@ -520,19 +520,19 @@ msgstr "Dein Charakter {key} wurde entfernt."
 
 #: objects/objects.py:1796 objects/objects.py:1815 objects/objects.py:1844
 msgid ", and"
-msgstr ""
+msgstr "und"
 
 #: objects/objects.py:1797
 msgid "Exits"
-msgstr ""
+msgstr "Ausgänge"
 
 #: objects/objects.py:1817
 msgid "Characters"
-msgstr ""
+msgstr "Personen"
 
 #: objects/objects.py:1845
 msgid "You see"
-msgstr ""
+msgstr "Du siehst"
 
 #: objects/objects.py:2145
 #, fuzzy, python-brace-format

@@ -40,8 +40,28 @@ class CharacterCmdSet(default_cmds.CharacterCmdSet):
         self.add(GermanCmdSet)
 ```
 
-For the strings Evennia translates itself, also set `USE_I18N = True` and
-`LANGUAGE_CODE = "de"` in your settings.
+### Recommended settings
+
+The contrib only adds what Evennia cannot do itself. For the full effect,
+let Evennia do the rest:
+
+```python
+# in mygame/server/conf/settings.py
+
+# Evennia's own German texts, like "Ausgänge:", "Du siehst:" and
+# "Kann 'Besen' nicht finden."
+USE_I18N = True
+LANGUAGE_CODE = "de"
+
+# pick one of several same-named things as "2. Apfel" instead of "Apfel-2"
+SEARCH_MULTIMATCH_REGEX = r"^(?P<number>[0-9]+)\.\s*(?P<name>.*)(?P<args>)$"
+SEARCH_MULTIMATCH_TEMPLATE = " {number}. {name}{aliases}{info}\n"
+```
+
+Without the first two, the room description keeps Evennia's English labels:
+"You see: einen rostigen Dolch". With the last two, players can type `schau
+den 2. Apfel`; note that these apply to all commands of the game and replace
+the `Apfel-2` form.
 
 ## Example world
 
@@ -84,7 +104,7 @@ The grammar itself is available as the plain function `grammar.noun_phrase`.
 
 - Inflected forms are found among the things nearby. They are worked out
   when searching and not stored. Global searches use the plain key, and so do
-  multimatch numbers: `Dolch-2`, not `rostigen Dolch-2`.
+  multimatch numbers: `2. Dolch` (or `Dolch-2`), not `2. rostigen Dolch`.
 - Give adjective stems as they look before an ending: "hoh" for "hoch",
   "teur" for "teuer", "dunkl" for "dunkel".
 - English default commands keep working, but they do not ask for a case and

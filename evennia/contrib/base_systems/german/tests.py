@@ -4,8 +4,10 @@ Tests for the German contrib.
 """
 
 from unittest import TestCase
+from unittest.mock import patch
 
 from django.test import override_settings
+from django.utils.translation import trans_real
 
 from evennia import (
     DefaultCharacter,
@@ -174,10 +176,28 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(
             CmdSchau(),
             "",
-            "Room\nroom_desc\nAusgänge: out\nPersonen: Char\n"
-            "Du siehst: einen rostigen Dolch, zwei Lampen und Stein.",
+            "Room\nroom_desc\nExits: out\nCharacters: Char\n"
+            "You see: einen rostigen Dolch, zwei Lampen, and Stein",
             caller=self.char2,
         )
+
+    def test_schau_room_translated(self):
+        # the test settings have no translations, so they are switched on by hand
+        trans_real.activate("de")
+        self.addCleanup(trans_real.deactivate)
+        create_object(GermanObject, key="Lampe", location=self.room1).set_grammar("f", "Lampen")
+        create_object(GermanObject, key="Stein", location=self.room1)
+        with (
+            patch("evennia.objects.objects._", trans_real.gettext),
+            patch("evennia.contrib.base_systems.german.german._", trans_real.gettext),
+        ):
+            self.call(
+                CmdSchau(),
+                "",
+                "Room\nroom_desc\nAusgänge: out\nPersonen: Char\n"
+                "Du siehst: einen rostigen Dolch, zwei Lampen und Stein",
+                caller=self.char2,
+            )
 
     def test_schau_object(self):
         self.obj1.db.desc = "Scharf ist er nicht mehr."
@@ -243,9 +263,9 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(
             CmdSchau(),
             "",
-            "Marktplatz\nEin staubiger Platz unter alten Linden.\nAusgänge: Norden\n"
-            "Du siehst: drei rote Äpfel, einen alten rostigen Dolch, zwei Lampen, Stein "
-            "und eine schwere Truhe.",
+            "Marktplatz\nEin staubiger Platz unter alten Linden.\nExits: Norden\n"
+            "You see: drei rote Äpfel, einen alten rostigen Dolch, zwei Lampen, Stein, "
+            "and eine schwere Truhe",
             caller=self.char2,
         )
         self.char2.execute_cmd("norden")
