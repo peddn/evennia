@@ -3,6 +3,7 @@ Tests for the German contrib.
 
 """
 
+from datetime import datetime, timezone
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -697,6 +698,26 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             "Du schreibst an TestAccount: 'Hallo'.",
             caller=self.account2,
         )
+
+    @override_settings(TIME_ZONE="Europe/Berlin")
+    def test_nachricht_times_are_local(self):
+        def listed(sent, now):
+            """List one message sent at one time (UTC), looked at at another."""
+            Msg.objects.all().delete()
+            self.call(CmdNachricht(), "TestAccount2 = Hallo", caller=self.account)
+            page = Msg.objects.get()
+            page.db_date_created = datetime(*sent, tzinfo=timezone.utc)
+            page.save()
+            with patch("evennia.utils.utils.timezone.now") as mock_now:
+                mock_now.return_value = datetime(*now, tzinfo=timezone.utc)
+                return self.call(CmdNachricht(), "", caller=self.account)
+
+        # Berlin is an hour ahead in winter: sent at 14:10, read at 16:30
+        self.assertIn(" 14:10 an ", listed((2026, 12, 7, 13, 10), (2026, 12, 7, 15, 30)))
+        # within the hour, with seconds
+        self.assertIn(" 16:10:00 an ", listed((2026, 12, 7, 15, 10), (2026, 12, 7, 15, 30)))
+        # sent at 23:30, read at 0:30 the next day, which is still the same day in UTC
+        self.assertIn(" Dec 6 an ", listed((2026, 12, 6, 22, 30), (2026, 12, 6, 23, 30)))
 
     def test_nachricht_refused(self):
         self.account2.locks.add("msg:false()")
