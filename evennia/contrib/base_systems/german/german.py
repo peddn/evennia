@@ -13,6 +13,7 @@ import time
 
 from django.conf import settings
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 import evennia
@@ -973,9 +974,10 @@ class CmdNachricht(default_cmds.CmdPage):
             color = "|c" if sending else "|g"
             others = page.receivers if sending else page.senders
             names = f"|n,{color}".join(obj.key for obj in others)
+            # the date is in the time zone of the game; compare it with now in the same one
+            when = datetime_format(page.date_created, timezone.get_current_timezone())
             lines.append(
-                f"|w{datetime_format(page.date_created)}|n {'an' if sending else 'von'}"
-                f" {color}{names}|n: {page.message}"
+                f"|w{when}|n {'an' if sending else 'von'} {color}{names}|n: {page.message}"
             )
         if lines:
             self.msg("Deine letzten Nachrichten:\n " + "\n ".join(lines))
