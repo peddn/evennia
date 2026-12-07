@@ -14,6 +14,7 @@ from evennia import (
     DefaultExit,
     DefaultObject,
     DefaultRoom,
+    create_help_entry,
     create_object,
     default_cmds,
     search_tag,
@@ -30,6 +31,7 @@ from .german import (
     CmdFluester,
     CmdGib,
     CmdGrammatik,
+    CmdHilfe,
     CmdKuerzel,
     CmdLeg,
     CmdMime,
@@ -555,11 +557,96 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_ende(self):
         self.call(CmdEnde(), "", "Verbindung wird getrennt. Bis bald!", caller=self.account)
 
+    def hilfe(self, args):
+        """Run `hilfe` with all commands of a character, return what it sends."""
+
+        class CmdHilfeUnpaged(CmdHilfe):
+            """Sends the text at once instead of page by page."""
+
+            help_more = False
+
+        cmdset = default_cmds.CharacterCmdSet()
+        cmdset.at_cmdset_creation()
+        cmdset.add(GermanCmdSet)
+        return self.call(CmdHilfeUnpaged(), args, caller=self.char2, cmdset=cmdset)
+
+    def test_hilfe_index(self):
+        text = self.hilfe("")
+        self.assertIn("-- Allgemein ", text)
+        self.assertIn("schau", text)
+        self.assertNotIn("Commands", text)
+        create_help_entry("kampf", "So wird gekämpft.", category="Regeln")
+        text = self.hilfe("")
+        for part in ("Befehle", "Spiel & Welt", "kampf", "-- General "):
+            self.assertIn(part, text)
+        self.assertNotIn("Commands", text)
+        self.assertNotIn("Game & World", text)
+        self.assertLess(text.index("Befehle"), text.index("schau"))
+        self.assertLess(text.index("Spiel & Welt"), text.index("kampf"))
+
+    def test_hilfe_command(self):
+        text = self.hilfe("schau")
+        self.assertIn("Hilfe zu schau (auch: ", text)
+        self.assertIn("Umgebung oder Gegenstand ansehen", text)
+        self.assertNotIn("Help for", text)
+        self.assertNotIn("aliases", text)
+        self.assertIn("Hilfe zu hilfe", self.hilfe("hilfe"))
+        # English commands are found as well
+        self.assertIn("Hilfe zu look", self.hilfe("look"))
+
+    def test_hilfe_category(self):
+        text = self.hilfe("allgemein")
+        self.assertIn("-- Allgemein ", text)
+        self.assertIn("nimm", text)
+        self.assertNotIn("look", text)
+
+    def test_hilfe_nothing_found(self):
+        text = self.hilfe("qqxxzz")
+        self.assertIn("Keine Hilfe gefunden", text)
+        self.assertIn("Es gibt kein Hilfethema zu 'qqxxzz'.", text)
+        self.assertNotIn("There is no", text)
+        # a word that only occurs inside a help text
+        text = self.hilfe("Aufenthaltsort")
+        self.assertIn("In den Texten der Vorschläge unten kommt es aber vor.", text)
+        self.assertIn("Weitere Vorschläge:", text)
+        self.assertNotIn("But matches", text)
+
+    def test_hilfe_subtopics(self):
+        create_help_entry(
+            "kampf",
+            "So wird gekämpft.\n\n# subtopics\n\n## waffen\n\nSchwerter und Dolche.",
+            category="Regeln",
+        )
+        text = self.hilfe("kampf")
+        self.assertIn("Hilfe zu kampf", text)
+        self.assertIn("Unterthemen:", text)
+        self.assertIn("kampf/waffen", text)
+        text = self.hilfe("kampf/waffen")
+        self.assertIn("Hilfe zu kampf/waffen", text)
+        self.assertIn("Schwerter und Dolche.", text)
+        text = self.hilfe("kampf/rüstung")
+        self.assertIn("Kein Hilfeeintrag zu 'kampf/rüstung' gefunden.", text)
+        self.assertNotIn("No help entry", text)
+
+    def test_hilfe_links_call_hilfe(self):
+        cmd = CmdHilfe()
+        cmd.session = None
+        entry = cmd.format_help_entry("kampf", "Text", subtopics=["waffen"], suggested=["nimm"])
+        self.assertIn("|lchilfe kampf/waffen|lt", entry)
+        self.assertIn("|lchilfe nimm|lt", entry)
+        self.assertNotIn("|lchelp", entry)
+        plain = cmd.format_help_entry("kampf", "Text", suggested=["nimm"], click_topics=False)
+        self.assertNotIn("|lc", plain)
+        index = cmd.format_help_index({"allgemein": ["nimm"]}, {"regeln": ["kampf"]})
+        self.assertIn("|lchilfe nimm|lt", index)
+        self.assertIn("|lchilfe kampf|lt", index)
+        self.assertNotIn("|lchelp", index)
+
     def test_account_cmdset(self):
         cmdset = default_cmds.AccountCmdSet()
         cmdset.at_cmdset_creation()
         cmdset.add(GermanAccountCmdSet)
-        for key in ("wer", "ende", "who", "quit"):
+        for key in ("wer", "ende", "hilfe", "who", "quit", "help"):
             self.assertTrue(cmdset.get(key), key)
 
     def test_cmdset_has_all_commands(self):
@@ -574,6 +661,7 @@ class TestGermanCommands(BaseEvenniaCommandTest):
                 "flüster",
                 "gib",
                 "grammatik",
+                "hilfe",
                 "kürzel",
                 "leg",
                 "mime",

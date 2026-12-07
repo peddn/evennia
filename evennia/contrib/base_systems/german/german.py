@@ -17,7 +17,15 @@ from django.utils.translation import gettext as _
 import evennia
 from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
-from evennia.utils.utils import crop, iter_to_str, make_iter, time_format
+from evennia.utils.utils import (
+    crop,
+    dedent,
+    format_grid,
+    iter_to_str,
+    make_iter,
+    pad,
+    time_format,
+)
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
@@ -29,6 +37,15 @@ _NICK_TYPES = {
     "objekt": ("object", "Objekt"),
     "konto": ("account", "Konto"),
 }
+# sentences Evennia's `help` writes into the help text itself -> German
+_HELP_TEXTS = (
+    (r"^There is no help topic matching '(.*)'\.", r"Es gibt kein Hilfethema zu '\1'."),
+    (
+        r"\n\.\.\. But matches were found within the help texts of the suggestions below\.$",
+        "\n... In den Texten der Vorschläge unten kommt es aber vor.",
+    ),
+    (r"^No help entry found for '(.*)'$", r"Kein Hilfeeintrag zu '\1' gefunden."),
+)
 
 
 def numbered_names(things, looker, case="akk", **kwargs):
@@ -878,6 +895,118 @@ class CmdEnde(default_cmds.CmdQuit):
             account.disconnect_session_from_account(session, "quit")
 
 
+class CmdHilfe(default_cmds.CmdHelp):
+    """
+    Hilfe anzeigen
+
+    Verwendung:
+      hilfe
+      hilfe <Thema, Befehl oder Rubrik>
+      hilfe <Thema>/<Unterthema>
+      hilfe <Thema>/<Unterthema>/<Unterthema> ...
+
+    Ohne Angaben zeigt "hilfe" alle Hilfethemen, nach Rubriken geordnet.
+    Große Themen können Unterthemen haben.
+    """
+
+    key = "hilfe"
+    aliases = []
+    help_category = "Allgemein"
+
+    def format_help_entry(
+        self,
+        topic="",
+        help_text="",
+        aliases=None,
+        suggested=None,
+        subtopics=None,
+        click_topics=True,
+    ):
+        """
+        Evennia hook, laying out one help entry. Same layout as the parent
+        method, with German labels and with links that call `hilfe`.
+
+        Args:
+            topic (str, optional): Title of the entry. Without it, the entry
+                says that nothing was found.
+            help_text (str, optional): Text of the entry.
+            aliases (list, optional): Other names of the topic.
+            suggested (list, optional): Other topics to suggest.
+            subtopics (list, optional): Subtopics of this entry.
+            click_topics (bool, optional): Make topics clickable.
+
+        Returns:
+            str: The entry, ready to send.
+
+        """
+        width = self.client_width()
+
+        def grid(names, path=""):
+            """Lay out topic names in columns, as links if wanted."""
+            names = [
+                (
+                    f"|lc{self.key} {path}{name}|lt|w{path}{name}|n|le"
+                    if click_topics
+                    else f"|w{path}{name}|n"
+                )
+                for name in names
+            ]
+            return "\n  ".join(format_grid(names, width=width, line_prefix=self.index_topic_clr))
+
+        separator = "|C" + "-" * width + "|n"
+        title = f"|CHilfe zu |w{topic}|n" if topic else "|rKeine Hilfe gefunden|n"
+        if aliases:
+            title += " |C(auch: {}|C)|n".format("|C,|n ".join(f"|w{alias}|n" for alias in aliases))
+        text = dedent(help_text.strip("\n")) if help_text else ""
+        for pattern, german in _HELP_TEXTS:
+            text = re.sub(pattern, german, text)
+        parts = (
+            separator,
+            title,
+            "\n" + text if text else "",
+            "\n|CUnterthemen:|n\n  " + grid(subtopics, f"{topic}/") if subtopics else "",
+            "\n|CWeitere Vorschläge:|n\n" + grid(sorted(suggested)) if suggested else "",
+            separator,
+        )
+        return "\n".join(part.rstrip() for part in parts if part)
+
+    def format_help_index(
+        self, cmd_help_dict=None, db_help_dict=None, title_lone_category=False, click_topics=True
+    ):
+        """
+        Evennia hook, laying out the list of all topics. The parent method
+        does the work, once for the commands and once for the other topics;
+        this adds the German headings between them.
+
+        Args:
+            cmd_help_dict (dict): `{"category": [topic, ...]}` for commands.
+            db_help_dict (dict): The same for all other help topics.
+            title_lone_category (bool, optional): Show the name of a category
+                even if it is the only one.
+            click_topics (bool, optional): Make topics clickable.
+
+        Returns:
+            str: The index, ready to send.
+
+        """
+        parts = []
+        for heading, topics in (("Befehle", cmd_help_dict), ("Spiel & Welt", db_help_dict)):
+            index = super().format_help_index(
+                topics or {}, {}, title_lone_category, click_topics=click_topics
+            )
+            if index:
+                # the parent's links call `help`
+                parts.append((heading, str(index).replace("|lchelp ", f"|lc{self.key} ")))
+        if len(parts) < 2:
+            return "".join(index for _heading, index in parts)
+        width = self.client_width()
+        return "\n".join(
+            f"{self.index_type_separator_clr}{pad(heading, width=width, fillchar='-')}"
+            f"{self.index_topic_clr}\n{index}"
+            for heading, index in parts
+        )
+
+
 class GermanCmdSet(CmdSet):
     """
     German player commands. They are added next to the English ones. None
@@ -900,6 +1029,7 @@ class GermanCmdSet(CmdSet):
             CmdBeschreibe,
             CmdKuerzel,
             CmdRechte,
+            CmdHilfe,
             CmdGrammatik,
         ):
             self.add(command)
@@ -916,3 +1046,4 @@ class GermanAccountCmdSet(CmdSet):
         """Populate the cmdset."""
         self.add(CmdWer)
         self.add(CmdEnde)
+        self.add(CmdHilfe)
