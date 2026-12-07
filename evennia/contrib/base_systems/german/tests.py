@@ -126,6 +126,18 @@ class TestNounPhrase(TestCase):
             matches_phrase("altes Schwert aus Stahl", "Schwert aus Stahl", adjective="alt")
         )
 
+    def test_names_of_several_words(self):
+        schwert = dict(noun="Schwert aus Stahl", gender="n", plural="Schwerter aus Stahl")
+        self.assertEqual(noun_phrase(**schwert, case="gen"), "eines Schwerts aus Stahl")
+        self.assertEqual(noun_phrase(**schwert, count=2, case="dat"), "zwei Schwertern aus Stahl")
+        self.assertEqual(noun_phrase(**schwert, case="akk"), "ein Schwert aus Stahl")
+        self.assertEqual(
+            noun_phrase("Schloss am See", "n", case="gen", definite=True), "des Schlosses am See"
+        )
+        self.assertEqual(noun_phrase("Anna von Furtheim", case="gen"), "Annas von Furtheim")
+        self.assertTrue(matches_phrase("Schwerts aus Stahl", **schwert))
+        self.assertTrue(matches_phrase("Schwertern aus Stahl", **schwert))
+
     def test_strip_article(self):
         self.assertEqual(strip_article("den rostigen Dolch"), "rostigen Dolch")
         self.assertEqual(strip_article("Eine Lampe"), "Lampe")
@@ -219,6 +231,28 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_search_inflected_noun(self):
         for query in ("Dolche", "den rostigen Dolchen", "des Dolchs"):
             self.assertEqual(self.char2.search(query), self.obj1)
+
+    def test_search_inflected_before_partial(self):
+        # "Dolche" is also the beginning of "Dolchetui"
+        etui = create_object(GermanObject, key="Dolchetui", location=self.room1)
+        etui.set_grammar("n", "Dolchetuis")
+        self.assertEqual(self.char2.search("Dolche"), self.obj1)
+        self.assertEqual(self.char2.search("die rostigen Dolche"), self.obj1)
+        # an exact name still comes first, a partial one still works
+        self.assertEqual(self.char2.search("Dolchetui"), etui)
+        self.assertEqual(self.char2.search("Dolchet"), etui)
+
+    def test_things_are_grouped_by_name_and_grammar(self):
+        for _ in range(2):
+            create_object(GermanObject, key="Apfel", location=self.room1).set_grammar(
+                "m", "Äpfel", "rot"
+            )
+        create_object(GermanObject, key="Apfel", location=self.room1)
+        self.obj1.location = self.obj2.location = None
+        self.assertEqual(
+            self.room1.get_display_things(self.char2),
+            "|wYou see:|n Apfel and zwei rote Äpfel",
+        )
 
     def test_search_stores_nothing(self):
         self.assertEqual(self.obj1.aliases.all(), [])

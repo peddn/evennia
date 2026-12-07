@@ -125,10 +125,14 @@ class GermanObjectMixin:
 
     def get_search_result(self, searchdata, candidates=None, **kwargs):
         """
-        Evennia hook, doing the actual search. If the normal search by key
-        and alias finds nothing nearby, this looks for inflected forms like
-        "rostigen Dolchen". These are worked out from the grammar of each
-        candidate, nothing is stored for them.
+        Evennia hook, doing the actual search. Among the things nearby, this
+        looks for inflected forms like "rostigen Dolchen" before it lets
+        Evennia match the beginnings of names. The forms are worked out from
+        the grammar of each candidate, nothing is stored for them.
+
+        The order is: an exact key or alias, then an inflected form, then
+        Evennia's partial match. So "Dolche" finds the "Dolch" and not a
+        "Dolchetui" lying next to it.
 
         Args:
             searchdata (str): The search string.
@@ -144,22 +148,31 @@ class GermanObjectMixin:
             numbers are used with the key, like "Dolch-2".
 
         """
-        results = super().get_search_result(searchdata, candidates=candidates, **kwargs)
-        if results or not candidates or not isinstance(searchdata, str):
-            return results
-        if any(kwargs.get(limit) for limit in ("attribute_name", "typeclass", "tags")):
-            return results
-        return [
-            obj
-            for obj in candidates
-            if matches_phrase(searchdata, obj.key, *(getattr(obj, name, None) for name in _GRAMMAR))
-        ]
+        search = super().get_search_result
+        if (
+            not candidates
+            or not isinstance(searchdata, str)
+            or any(kwargs.get(limit) for limit in ("attribute_name", "typeclass", "tags"))
+        ):
+            return search(searchdata, candidates=candidates, **kwargs)
+        return (
+            search(searchdata, candidates=candidates, **{**kwargs, "exact": True})
+            or [
+                obj
+                for obj in candidates
+                if matches_phrase(
+                    searchdata, obj.key, *(getattr(obj, name, None) for name in _GRAMMAR)
+                )
+            ]
+            or search(searchdata, candidates=candidates, **kwargs)
+        )
 
     def get_display_things(self, looker, **kwargs):
         """
         Evennia hook, the things line of the description. Same as the
         parent method, but with the names in the accusative: "Du siehst:
-        einen Dolch".
+        einen Dolch". Things are counted together if they share both name
+        and grammar.
 
         Args:
             looker (DefaultObject): Object doing the looking.
@@ -173,13 +186,14 @@ class GermanObjectMixin:
         for thing in self.filter_visible(
             self.contents_get(content_type="object"), looker, **kwargs
         ):
-            groups.setdefault(thing.get_display_name(looker, **kwargs), []).append(thing)
+            grammar = tuple(str(getattr(thing, name, None) or "") for name in _GRAMMAR)
+            groups.setdefault((thing.get_display_name(looker, **kwargs), grammar), []).append(thing)
         names = iter_to_str(
             (
                 things[0].get_numbered_name(len(things), looker, key=name, case="akk")[
                     len(things) > 1
                 ]
-                for name, things in sorted(groups.items())
+                for (name, _grammar), things in sorted(groups.items())
             ),
             endsep=_(", and"),
         )
