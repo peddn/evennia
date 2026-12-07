@@ -244,11 +244,15 @@ class CmdSchau(default_cmds.CmdLook):
             if not target:
                 caller.msg("Du bist nirgendwo, es gibt nichts zu sehen!")
                 return
-        elif not caller.search(self.args, quiet=True) and self.look_detail():
-            return
         else:
-            # search again, now with the usual messages for none or several
-            target = caller.search(self.args)
+            # search quietly first, so a detail can stand in for a missing object
+            results = caller.search(self.args, quiet=True)
+            if not results and self.look_detail():
+                return
+            # Evennia's usual handling: one result, or its message for none or several
+            target = caller.handle_search_results(
+                caller.get_search_query_replacement(self.args), results
+            )
             if not target:
                 return
         self.msg(text=(caller.at_look(target), {"type": "look"}), options=None)

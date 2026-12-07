@@ -314,6 +314,13 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.assertFalse(hasattr(self.room1, "get_detail"))
         self.call(CmdSchau(), "brunnen", "Could not find 'brunnen'.", caller=self.char2)
 
+    def test_schau_searches_once(self):
+        search = GermanCharacter.search
+        with patch.object(GermanCharacter, "search", autospec=True, side_effect=search) as counted:
+            self.call(CmdSchau(), "Dolch", "Dolch", caller=self.char2)
+            self.call(CmdSchau(), "einhorn", "Could not find 'einhorn'.", caller=self.char2)
+        self.assertEqual(counted.call_count, 2)
+
     def test_schau_alias(self):
         self.assertIn("b", CmdSchau.aliases)
 
