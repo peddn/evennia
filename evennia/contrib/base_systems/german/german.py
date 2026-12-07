@@ -540,6 +540,8 @@ class CmdSag(default_cmds.CmdSay):
 
     key = "sag"
     aliases = ["sage"]
+    # the parent takes text right after the command word, for `"Hallo` and `:lacht`
+    arg_regex = r"\s|$"
     help_category = "Allgemein"
 
     def func(self):
@@ -592,6 +594,8 @@ class CmdMime(default_cmds.CmdPose):
 
     key = "mime"
     aliases = []
+    # the parent takes text right after the command word, for `"Hallo` and `:lacht`
+    arg_regex = r"\s|$"
     help_category = "Allgemein"
 
     def func(self):
