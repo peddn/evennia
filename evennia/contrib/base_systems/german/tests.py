@@ -21,7 +21,21 @@ from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
-from .german import CmdGrammatik, CmdSchau, GermanCmdSet, GermanObjectMixin
+from .german import (
+    CmdAusruestung,
+    CmdBeschreibe,
+    CmdFluester,
+    CmdGib,
+    CmdGrammatik,
+    CmdLeg,
+    CmdMime,
+    CmdNimm,
+    CmdRechte,
+    CmdSag,
+    CmdSchau,
+    GermanCmdSet,
+    GermanObjectMixin,
+)
 from .grammar import matches_phrase, noun_phrase, strip_article
 
 
@@ -343,6 +357,153 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             "Verwendung: grammatik <Gegenstand> = <Geschlecht>[, <Mehrzahl>[, <Adjektive>[, "
             "<Beugung>[, <Genitiv>]]]]",
         )
+
+    def test_nimm(self):
+        self.call(CmdNimm(), "", "Was willst du nehmen?", caller=self.char2)
+        self.call(CmdNimm(), "einhorn", "Could not find 'einhorn'.", caller=self.char2)
+        self.call(CmdNimm(), "mich", "Du kannst dich nicht selbst nehmen.", caller=self.char2)
+        self.call(
+            CmdNimm(), "den rostigen Dolch", "Du nimmst einen rostigen Dolch.", caller=self.char2
+        )
+        self.assertEqual(self.obj1.location, self.char2)
+        # the others in the room see it happen
+        self.call(
+            CmdNimm(), "Lampe", "Char2 nimmt eine Lampe.", caller=self.char2, receiver=self.char1
+        )
+
+    def test_nimm_refused(self):
+        self.obj1.locks.add("get:false()")
+        self.call(CmdNimm(), "Dolch", "Das kannst du nicht nehmen.", caller=self.char2)
+        self.obj1.db.get_err_msg = "Der Dolch steckt fest."
+        self.call(CmdNimm(), "Dolch", "Der Dolch steckt fest.", caller=self.char2)
+        self.assertEqual(self.obj1.location, self.room1)
+
+    def test_nimm_several(self):
+        for _ in range(3):
+            create_object(GermanObject, key="Apfel", location=self.room1).set_grammar(
+                "m", "Äpfel", "rot"
+            )
+        self.call(CmdNimm(), "2 Äpfel", "Du nimmst zwei rote Äpfel.", caller=self.char2)
+        self.assertEqual(len(self.char2.contents), 2)
+
+    def test_leg(self):
+        self.obj1.location = self.char2
+        self.call(CmdLeg(), "", "Was willst du ablegen?", caller=self.char2)
+        self.call(
+            CmdLeg(), "Besen", "Du trägst nichts bei dir, das 'Besen' heißt.", caller=self.char2
+        )
+        self.call(CmdLeg(), "den Dolch", "Du legst einen rostigen Dolch ab.", caller=self.char2)
+        self.assertEqual(self.obj1.location, self.room1)
+        self.obj1.location = self.char2
+        self.call(
+            CmdLeg(),
+            "Dolch",
+            "Char2 legt einen rostigen Dolch ab.",
+            caller=self.char2,
+            receiver=self.char1,
+        )
+
+    def test_gib(self):
+        self.obj1.location = self.obj2.location = self.char2
+        self.call(CmdGib(), "Dolch", "Verwendung: gib <Gegenstand> an <Person>", caller=self.char2)
+        self.call(CmdGib(), "Dolch an mich", "Du behältst einen rostigen Dolch.", caller=self.char2)
+        self.call(
+            CmdGib(), "den Dolch an Char", "Du gibst Char einen rostigen Dolch.", caller=self.char2
+        )
+        self.assertEqual(self.obj1.location, self.char1)
+        self.call(
+            CmdGib(),
+            "Lampe = Char",
+            "Char2 gibt dir eine Lampe.",
+            caller=self.char2,
+            receiver=self.char1,
+        )
+
+    def test_gib_uses_the_dative(self):
+        haendler = create_object(GermanCharacter, key="Händler", location=self.room1)
+        haendler.set_grammar("m", "Händler", "alt")
+        self.obj1.location = self.char2
+        self.call(
+            CmdGib(),
+            "Dolch an den Händler",
+            "Du gibst dem alten Händler einen rostigen Dolch.",
+            caller=self.char2,
+        )
+
+    def test_ausruestung(self):
+        self.call(CmdAusruestung(), "", "Du trägst nichts bei dir.", caller=self.char2)
+        self.obj1.location = self.obj2.location = self.char2
+        self.call(
+            CmdAusruestung(),
+            "",
+            "Du trägst bei dir: einen rostigen Dolch und eine Lampe.",
+            caller=self.char2,
+        )
+
+    def test_sag(self):
+        self.call(CmdSag(), "", "Was willst du sagen?", caller=self.char2)
+        self.call(CmdSag(), "Hallo", 'You say, "Hallo"', caller=self.char2)
+        self.assertIn('"', CmdSag.aliases)
+
+    def test_sag_and_fluester_translated(self):
+        # Evennia builds these sentences itself; the German comes from its translation
+        trans_real.activate("de")
+        self.addCleanup(trans_real.deactivate)
+        with patch("evennia.objects.objects._", trans_real.gettext):
+            self.call(CmdSag(), "Hallo", 'Du sagst: "Hallo"', caller=self.char2)
+            self.call(
+                CmdSag(), "Hallo", 'Char2 sagt: "Hallo"', caller=self.char2, receiver=self.char1
+            )
+            self.call(
+                CmdFluester(), "Char = Psst", 'Du flüsterst Char zu: "Psst"', caller=self.char2
+            )
+            self.call(
+                CmdFluester(),
+                "Char = Psst",
+                'Char2 flüstert dir zu: "Psst"',
+                caller=self.char2,
+                receiver=self.char1,
+            )
+
+    def test_fluester_usage(self):
+        self.call(CmdFluester(), "Char", "Verwendung: flüster <Person> = <Text>", caller=self.char2)
+
+    def test_mime(self):
+        self.call(CmdMime(), "", "Was willst du tun?", caller=self.char2)
+        self.call(CmdMime(), "lächelt.", "Char2 lächelt.", caller=self.char2)
+
+    def test_beschreibe(self):
+        self.call(CmdBeschreibe(), "", "Du musst eine Beschreibung angeben.", caller=self.char2)
+        self.call(
+            CmdBeschreibe(), "Groß und hager.", "Deine Beschreibung ist gesetzt.", caller=self.char2
+        )
+        self.assertEqual(self.char2.db.desc, "Groß und hager.")
+
+    def test_rechte(self):
+        self.call(CmdRechte(), "", "Rangfolge der Berechtigungen", caller=self.char2)
+
+    def test_cmdset_has_all_commands(self):
+        cmdset = GermanCmdSet()
+        cmdset.at_cmdset_creation()
+        keys = sorted(cmd.key for cmd in cmdset.commands)
+        self.assertEqual(
+            keys,
+            [
+                "ausrüstung",
+                "beschreibe",
+                "flüster",
+                "gib",
+                "grammatik",
+                "leg",
+                "mime",
+                "nimm",
+                "rechte",
+                "sag",
+                "schau",
+            ],
+        )
+        for cmd in cmdset.commands:
+            self.assertNotIn("Usage", cmd.__doc__, cmd.key)
 
     @override_settings(
         BASE_OBJECT_TYPECLASS=f"{__name__}.GermanObject",

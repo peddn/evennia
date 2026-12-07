@@ -8,16 +8,62 @@ adjective endings for the things they mention. See the README for setup.
 
 """
 
+from django.conf import settings
 from django.utils.translation import gettext as _
 
 from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty
-from evennia.utils.utils import iter_to_str
+from evennia.utils.utils import iter_to_str, make_iter
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
+
+
+def numbered_names(things, looker, case="akk", **kwargs):
+    """
+    Name things with article or number, counting those together that share
+    both name and grammar: "einen Dolch", "zwei rote Äpfel".
+
+    Args:
+        things (iterable): The objects to name.
+        looker (DefaultObject): Who they are named for.
+        case (str): One of "nom", "akk", "dat" or "gen".
+        **kwargs: Passed on to `get_display_name`.
+
+    Returns:
+        list: The names, sorted.
+
+    """
+    groups = {}
+    for thing in things:
+        grammar = tuple(str(getattr(thing, name, None) or "") for name in _GRAMMAR)
+        groups.setdefault((thing.get_display_name(looker, **kwargs), grammar), []).append(thing)
+    return [
+        group[0].get_numbered_name(len(group), looker, key=name, case=case)[len(group) > 1]
+        for (name, _grammar), group in sorted(groups.items())
+    ]
+
+
+def named(obj, looker, case="nom", definite=True):
+    """
+    Name one object in a case: "dem alten Händler", or just "Anna" for
+    proper names and for objects without the mixin.
+
+    Args:
+        obj (DefaultObject): The object to name.
+        looker (DefaultObject): Who it is named for.
+        case (str): One of "nom", "akk", "dat" or "gen".
+        definite (bool): Use the definite article.
+
+    Returns:
+        str: The name.
+
+    """
+    if isinstance(obj, GermanObjectMixin):
+        return obj.get_numbered_name(1, looker, case=case, definite=definite, return_string=True)
+    return obj.get_display_name(looker)
 
 
 class GermanObjectMixin:
@@ -182,21 +228,8 @@ class GermanObjectMixin:
             str: The things line.
 
         """
-        groups = {}
-        for thing in self.filter_visible(
-            self.contents_get(content_type="object"), looker, **kwargs
-        ):
-            grammar = tuple(str(getattr(thing, name, None) or "") for name in _GRAMMAR)
-            groups.setdefault((thing.get_display_name(looker, **kwargs), grammar), []).append(thing)
-        names = iter_to_str(
-            (
-                things[0].get_numbered_name(len(things), looker, key=name, case="akk")[
-                    len(things) > 1
-                ]
-                for (name, _grammar), things in sorted(groups.items())
-            ),
-            endsep=_(", and"),
-        )
+        things = self.filter_visible(self.contents_get(content_type="object"), looker, **kwargs)
+        names = iter_to_str(numbered_names(things, looker, **kwargs), endsep=_(", and"))
         return f"|w{_('You see')}:|n {names}" if names else ""
 
 
@@ -310,13 +343,333 @@ class CmdGrammatik(default_cmds.MuxCommand):
         self.msg(f"{obj.key}: " + ", ".join(obj.get_numbered_name(2, self.caller, key=obj.key)))
 
 
+class CmdNimm(default_cmds.CmdGet):
+    """
+    Etwas aufheben
+
+    Verwendung:
+      nimm <Gegenstand>
+      nimm <Anzahl> <Gegenstände>
+
+    Hebt etwas von deinem Aufenthaltsort auf und steckt es ein.
+    """
+
+    key = "nimm"
+    aliases = ["nehme"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Pick things up. Same steps as the parent command, with German texts."""
+        caller = self.caller
+        if not self.args:
+            self.msg("Was willst du nehmen?")
+            return
+        objs = caller.search(self.args, location=caller.location, stacked=self.number)
+        if not objs:
+            return
+        objs = make_iter(objs)
+        if len(objs) == 1 and caller == objs[0]:
+            self.msg("Du kannst dich nicht selbst nehmen.")
+            return
+        for obj in objs:
+            if not obj.access(caller, "get"):
+                self.msg(obj.db.get_err_msg or "Das kannst du nicht nehmen.")
+                return
+            if not obj.at_pre_get(caller):
+                return
+        moved = []
+        for obj in objs:
+            if obj.move_to(caller, quiet=True, move_type="get"):
+                moved.append(obj)
+                obj.at_get(caller)
+        if not moved:
+            self.msg("Das lässt sich nicht aufheben.")
+            return
+        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        caller.msg(f"Du nimmst {name}.")
+        caller.location.msg_contents(
+            f"{{actor}} nimmt {name}.", exclude=caller, mapping={"actor": caller}
+        )
+
+
+class CmdLeg(default_cmds.CmdDrop):
+    """
+    Etwas ablegen
+
+    Verwendung:
+      leg <Gegenstand>
+      leg <Anzahl> <Gegenstände>
+
+    Legt etwas, das du bei dir trägst, an deinem Aufenthaltsort ab.
+    """
+
+    key = "leg"
+    aliases = ["lege"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Put things down. Same steps as the parent command, with German texts."""
+        caller = self.caller
+        if not self.args:
+            self.msg("Was willst du ablegen?")
+            return
+        objs = caller.search(
+            self.args,
+            location=caller,
+            nofound_string=f"Du trägst nichts bei dir, das '{self.args}' heißt.",
+            multimatch_string=f"Du trägst mehr als eines bei dir, das '{self.args}' heißt:",
+            stacked=self.number,
+        )
+        if not objs:
+            return
+        objs = make_iter(objs)
+        for obj in objs:
+            if not obj.at_pre_drop(caller):
+                return
+        moved = []
+        for obj in objs:
+            if obj.move_to(caller.location, quiet=True, move_type="drop"):
+                moved.append(obj)
+                obj.at_drop(caller)
+        if not moved:
+            self.msg("Das lässt sich nicht ablegen.")
+            return
+        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        caller.msg(f"Du legst {name} ab.")
+        caller.location.msg_contents(
+            f"{{actor}} legt {name} ab.", exclude=caller, mapping={"actor": caller}
+        )
+
+
+class CmdGib(default_cmds.CmdGive):
+    """
+    Jemandem etwas geben
+
+    Verwendung:
+      gib <Gegenstand> an <Person>
+      gib <Gegenstand> = <Person>
+
+    Gibt etwas, das du bei dir trägst, an jemanden in deiner Nähe.
+    """
+
+    key = "gib"
+    aliases = ["gebe"]
+    rhs_split = ("=", " an ")
+    help_category = "Allgemein"
+
+    def func(self):
+        """Give things away. Same steps as the parent command, with German texts."""
+        caller = self.caller
+        if not self.args or not self.rhs:
+            self.msg("Verwendung: gib <Gegenstand> an <Person>")
+            return
+        to_give = caller.search(
+            self.lhs,
+            location=caller,
+            nofound_string=f"Du trägst nichts bei dir, das '{self.lhs}' heißt.",
+            multimatch_string=f"Du trägst mehr als eines bei dir, das '{self.lhs}' heißt:",
+            stacked=self.number,
+        )
+        if not to_give:
+            return
+        target = caller.search(self.rhs)
+        if not target:
+            return
+        to_give = make_iter(to_give)
+        number = len(to_give)
+        if target == caller:
+            name = to_give[0].get_numbered_name(number, caller, case="akk", return_string=True)
+            self.msg(f"Du behältst {name}.")
+            return
+        for obj in to_give:
+            if not obj.at_pre_give(caller, target):
+                return
+        moved = []
+        for obj in to_give:
+            if obj.move_to(target, quiet=True, move_type="give"):
+                moved.append(obj)
+                obj.at_give(caller, target)
+        receiver = named(target, caller, case="dat")
+        if not moved:
+            self.msg(f"Das kannst du {receiver} nicht geben.")
+            return
+        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        caller.msg(f"Du gibst {receiver} {name}.")
+        target.msg(f"{named(caller, target)} gibt dir {name}.")
+
+
+class CmdAusruestung(default_cmds.CmdInventory):
+    """
+    Zeigen, was du bei dir trägst
+
+    Verwendung:
+      ausrüstung
+      ausr
+    """
+
+    key = "ausrüstung"
+    aliases = ["ausr"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """List what the caller carries."""
+        names = iter_to_str(numbered_names(self.caller.contents, self.caller), endsep=" und")
+        text = f"|wDu trägst bei dir:|n {names}." if names else "Du trägst nichts bei dir."
+        self.msg(text=(text, {"type": "inventory"}))
+
+
+class CmdSag(default_cmds.CmdSay):
+    """
+    Etwas sagen
+
+    Verwendung:
+      sag <Text>
+      "<Text>
+
+    Sprich zu allen an deinem Aufenthaltsort.
+    """
+
+    key = "sag"
+    aliases = ["sage", '"', "'"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Say something. Evennia builds the sentences, see its `at_say` hook."""
+        if not self.args:
+            self.msg("Was willst du sagen?")
+            return
+        super().func()
+
+
+class CmdFluester(default_cmds.CmdWhisper):
+    """
+    Jemandem etwas zuflüstern
+
+    Verwendung:
+      flüster <Person> = <Text>
+      flüster <Person>, <Person> = <Text>
+
+    Sprich leise zu einer oder mehreren Personen an deinem Aufenthaltsort.
+    Die anderen bekommen davon nichts mit.
+    """
+
+    key = "flüster"
+    aliases = ["flüstere"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Whisper. Evennia builds the sentences, see its `at_say` hook."""
+        if not self.lhs or not self.rhs:
+            self.msg("Verwendung: flüster <Person> = <Text>")
+            return
+        super().func()
+
+
+class CmdMime(default_cmds.CmdPose):
+    """
+    Eine Handlung beschreiben
+
+    Verwendung:
+      mime <Text>
+      :<Text>
+
+    Beispiel:
+      mime lehnt an der Wand und lächelt.
+       -> die anderen sehen:
+      Tom lehnt an der Wand und lächelt.
+
+    Der Text wird mit deinem Namen davor an alle an deinem Aufenthaltsort
+    ausgegeben.
+    """
+
+    key = "mime"
+    aliases = [":", "emote"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Show the action to the room."""
+        if not self.args:
+            self.msg("Was willst du tun?")
+            return
+        super().func()
+
+
+class CmdBeschreibe(default_cmds.CmdSetDesc):
+    """
+    Dich selbst beschreiben
+
+    Verwendung:
+      beschreibe <Text>
+
+    Legt fest, was andere sehen, wenn sie dich ansehen.
+    """
+
+    key = "beschreibe"
+    help_category = "Allgemein"
+
+    def func(self):
+        """Set the caller's description."""
+        if not self.args:
+            self.msg("Du musst eine Beschreibung angeben.")
+            return
+        self.caller.db.desc = self.args.strip()
+        self.msg("Deine Beschreibung ist gesetzt.")
+
+
+class CmdRechte(default_cmds.CmdAccess):
+    """
+    Deine Berechtigungen anzeigen
+
+    Verwendung:
+      rechte
+
+    Zeigt die Rangfolge der Berechtigungen und welche du hast.
+    """
+
+    key = "rechte"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Show the permission hierarchy and the caller's permissions."""
+        caller = self.caller
+        account = caller.account
+        lines = [
+            f"|wRangfolge der Berechtigungen|n (aufsteigend):\n"
+            f" {', '.join(settings.PERMISSION_HIERARCHY)}",
+            "|wDeine Berechtigungen|n:",
+        ]
+        if account and account.is_superuser:
+            lines.append(f"Figur |c{caller.key}|n: <Superuser>")
+            lines.append(f"Konto |c{account.key}|n: <Superuser>")
+        else:
+            lines.append(f"Figur |c{caller.key}|n: {', '.join(caller.permissions.all())}")
+            if account:
+                lines.append(f"Konto |c{account.key}|n: {', '.join(account.permissions.all())}")
+        self.msg("\n".join(lines))
+
+
 class GermanCmdSet(CmdSet):
     """
-    German player commands. They are added next to the English ones.
+    German player commands. They are added next to the English ones, except
+    where they take over a short form: `sag` takes the quote characters and
+    replaces `say`, `mime` takes the colon and replaces `pose`.
 
     """
 
     def at_cmdset_creation(self):
         """Populate the cmdset."""
-        self.add(CmdSchau)
-        self.add(CmdGrammatik)
+        for command in (
+            CmdSchau,
+            CmdNimm,
+            CmdLeg,
+            CmdGib,
+            CmdAusruestung,
+            CmdSag,
+            CmdFluester,
+            CmdMime,
+            CmdBeschreibe,
+            CmdRechte,
+            CmdGrammatik,
+        ):
+            self.add(command)
