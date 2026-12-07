@@ -20,6 +20,7 @@ from .german import (  # noqa
     CmdNimm,
     CmdPasswort,
     CmdRechte,
+    CmdRegistriere,
     CmdSag,
     CmdSchau,
     CmdSchauKonto,
@@ -31,6 +32,7 @@ from .german import (  # noqa
     GermanAccountMixin,
     GermanCmdSet,
     GermanObjectMixin,
+    GermanUnloggedinCmdSet,
     named,
     numbered_names,
 )

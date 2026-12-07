@@ -20,7 +20,7 @@ import evennia
 from evennia import CmdSet, create_message, default_cmds
 from evennia.comms.models import Msg
 from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
-from evennia.utils import logger, search
+from evennia.utils import class_from_module, logger, search
 from evennia.utils.evmenu import get_input
 from evennia.utils.utils import (
     crop,
@@ -1580,6 +1580,88 @@ class CmdHilfe(default_cmds.CmdHelp):
         )
 
 
+class CmdRegistriere(default_cmds.CmdUnconnectedCreate):
+    """
+    Ein neues Konto anlegen
+
+    Verwendung (vor dem Anmelden):
+      registriere <Name> <Passwort>
+      registriere "Name mit Leerzeichen" "Passwort mit Leerzeichen"
+
+    Legt ein neues Konto an. Enthält der Name oder das Passwort Leerzeichen,
+    setze es in doppelte Anführungszeichen.
+    """
+
+    key = "registriere"
+    aliases = []
+    help_category = "Allgemein"
+
+    def at_pre_cmd(self):
+        """
+        Evennia hook, run before the command. Stops it if the game takes no
+        new accounts.
+
+        Returns:
+            bool: True to stop the command.
+
+        """
+        if not settings.NEW_ACCOUNT_REGISTRATION_ENABLED:
+            self.msg("Neue Konten können zurzeit nicht angelegt werden.")
+            return True
+        return default_cmds.MuxCommand.at_pre_cmd(self)
+
+    def func(self):
+        """
+        Check the name, ask if it is meant like this, and create the account.
+        Same steps as the parent command, with German texts.
+
+        """
+        session = self.caller
+        account_class = class_from_module(settings.BASE_ACCOUNT_TYPECLASS)
+
+        # parts in double quotes may hold spaces
+        parts = [part.strip() for part in re.split(r"\"", self.args.strip()) if part.strip()]
+        if len(parts) == 1:
+            parts = parts[0].split(None, 1)
+        if len(parts) != 2:
+            session.msg(
+                "\n Verwendung (ohne <>): registriere <Name> <Passwort>"
+                "\nEnthält <Name> oder <Passwort> Leerzeichen, setze es in doppelte"
+                " Anführungszeichen."
+            )
+            return
+        typed, password = parts
+        username = account_class.normalize_username(typed)
+        if username != typed:
+            session.msg(
+                "Hinweis: Dein Name wurde bereinigt, überzählige Leerzeichen und leicht"
+                " verwechselbare Zeichen sind entfernt."
+            )
+
+        answer = yield (
+            f"Du willst ein Konto '{username}' mit dem Passwort '{password}' anlegen."
+            "\nIst das so gewollt? [J]/N?"
+        )
+        if (answer or "").strip().lower() in ("n", "nein"):
+            session.msg(
+                "Abgebrochen. Enthält dein Name Leerzeichen, setze ihn in doppelte"
+                " Anführungszeichen."
+            )
+            return
+
+        account, errors = account_class.create(
+            username=username, password=password, ip=session.address, session=session
+        )
+        if not account:
+            session.msg("|R%s|n" % "\n".join(errors))
+            return
+        name = f'"{username}"' if " " in username else username
+        session.msg(
+            f"Das Konto '{username}' ist angelegt. Willkommen!"
+            f"\n\nDu kannst dich jetzt mit 'connect {name} <dein Passwort>' anmelden."
+        )
+
+
 class GermanCmdSet(CmdSet):
     """
     German player commands. They are added next to the English ones. None
@@ -1631,3 +1713,14 @@ class GermanAccountCmdSet(CmdSet):
             CmdHilfe,
         ):
             self.add(command)
+
+
+class GermanUnloggedinCmdSet(CmdSet):
+    """
+    German commands before logging in, for the `UnloggedinCmdSet`.
+
+    """
+
+    def at_cmdset_creation(self):
+        """Populate the cmdset."""
+        self.add(CmdRegistriere)
