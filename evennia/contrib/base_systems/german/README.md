@@ -68,8 +68,8 @@ the `Apfel-2` form.
 
 ## Example world
 
-With the mixin in place and the server reloaded, build a small test area
-and get moved there (this also gives you the German commands):
+With the mixin and the commands in place and the server reloaded, build a
+small test area and get moved there:
 
     batchcode base_systems.german.example_world
 

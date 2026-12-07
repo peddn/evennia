@@ -15,12 +15,13 @@ from evennia import (
     DefaultObject,
     DefaultRoom,
     create_object,
+    search_tag,
 )
 from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
-from .german import CmdGrammatik, CmdSchau, GermanObjectMixin
+from .german import CmdGrammatik, CmdSchau, GermanCmdSet, GermanObjectMixin
 from .grammar import matches_phrase, noun_phrase, strip_article
 
 
@@ -343,8 +344,19 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         BASE_EXIT_TYPECLASS=f"{__name__}.GermanExit",
     )
     def test_example_world(self):
-        for code in BATCHCODE.parse_file("base_systems.german.example_world"):
+        codes = BATCHCODE.parse_file("base_systems.german.example_world")
+        # without the German commands it stops with a hint and builds nothing
+        error = BATCHCODE.code_exec(codes[-1], extra_environ={"caller": self.char2})
+        self.assertIn("GermanCmdSet", error)
+        self.assertEqual(search_tag("german_example").count(), 0)
+
+        self.char2.cmdset.add(GermanCmdSet)
+        for code in codes:
             self.assertIsNone(BATCHCODE.code_exec(code, extra_environ={"caller": self.char2}))
+        # it leaves nothing behind on the caller and stores no empty descriptions
+        self.assertNotIn("german", str(self.char2.cmdset_storage).lower())
+        schwert = search_tag("german_example").get(db_key="Schwert")
+        self.assertFalse(schwert.attributes.has("desc"))
         self.call(
             CmdSchau(),
             "",
