@@ -728,6 +728,15 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             self.assertIn(part, text)
         self.assertEqual(text.count("Deine Verbindungen:"), 1)
 
+    def test_package_offers_all_commands(self):
+        from evennia.contrib.base_systems import german
+
+        for cmdset in (GermanCmdSet(), GermanAccountCmdSet()):
+            cmdset.at_cmdset_creation()
+            for command in cmdset.commands:
+                name = type(command).__name__
+                self.assertIs(getattr(german, name, None), type(command), name)
+
     def test_account_cmdset(self):
         cmdset = default_cmds.AccountCmdSet()
         cmdset.at_cmdset_creation()
