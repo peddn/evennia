@@ -30,8 +30,8 @@ from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
 
 from .german import (
-    CmdAusruestung,
     CmdBeschreibe,
+    CmdBesitz,
     CmdEnde,
     CmdErschaffe,
     CmdFluester,
@@ -675,10 +675,10 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         )
 
     def test_ausruestung(self):
-        self.call(CmdAusruestung(), "", "Du trägst nichts bei dir.", caller=self.char2)
+        self.call(CmdBesitz(), "", "Du trägst nichts bei dir.", caller=self.char2)
         self.obj1.location = self.obj2.location = self.char2
         self.call(
-            CmdAusruestung(),
+            CmdBesitz(),
             "",
             "Du trägst bei dir: einen rostigen Dolch und eine Lampe.",
             caller=self.char2,
@@ -1015,8 +1015,8 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.assertEqual(
             keys,
             [
-                "ausrüstung",
                 "beschreibe",
+                "besitz",
                 "flüster",
                 "gib",
                 "grammatik",

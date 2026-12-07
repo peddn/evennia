@@ -627,17 +627,17 @@ class CmdGib(default_cmds.CmdGive):
         target.msg(f"{named(caller, target)} gibt dir {name}.")
 
 
-class CmdAusruestung(default_cmds.CmdInventory):
+class CmdBesitz(default_cmds.CmdInventory):
     """
     Zeigen, was du bei dir trägst
 
     Verwendung:
-      ausrüstung
-      ausr
+      besitz
+      bes
     """
 
-    key = "ausrüstung"
-    aliases = ["ausr"]
+    key = "besitz"
+    aliases = ["bes"]
     help_category = "Allgemein"
 
     def func(self):
@@ -1677,7 +1677,7 @@ class GermanCmdSet(CmdSet):
             CmdNimm,
             CmdLeg,
             CmdGib,
-            CmdAusruestung,
+            CmdBesitz,
             CmdSag,
             CmdFluester,
             CmdMime,
