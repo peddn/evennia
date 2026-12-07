@@ -3,11 +3,11 @@ German commands and grammar - peddn, 2026
 
 """
 
-from .german import (  # noqa
-    CmdAusruestung,
+from .german import (
     CmdBeschreibe,
+    CmdBesitz,
     CmdEnde,
-    CmdErschaffe,
+    CmdErschaffe,  # noqa
     CmdFluester,
     CmdGib,
     CmdGrammatik,

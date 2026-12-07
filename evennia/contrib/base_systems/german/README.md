@@ -12,7 +12,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `nimm`         | `get`        | alias `nehme`; `nimm 2 Äpfel` takes several          |
 | `leg`          | `drop`       | alias `lege`                                         |
 | `gib`          | `give`       | alias `gebe`; `gib <thing> an <person>`              |
-| `ausrüstung`   | `inventory`  | alias `ausr`                                         |
+| `besitz`       | `inventory`  | alias `bes`                                          |
 | `sag`          | `say`        | alias `sage`                                         |
 | `flüster`      | `whisper`    | alias `flüstere`; `flüster <person> = <text>`        |
 | `mime`         | `pose`       |                                                      |
