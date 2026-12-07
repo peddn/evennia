@@ -12,13 +12,17 @@ import re
 import time
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils.translation import gettext as _
 
 import evennia
-from evennia import CmdSet, default_cmds
+from evennia import CmdSet, create_message, default_cmds
+from evennia.comms.models import Msg
 from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
+from evennia.utils import logger
 from evennia.utils.utils import (
     crop,
+    datetime_format,
     dedent,
     format_grid,
     iter_to_str,
@@ -895,6 +899,235 @@ class CmdEnde(default_cmds.CmdQuit):
             account.disconnect_session_from_account(session, "quit")
 
 
+class CmdNachricht(default_cmds.CmdPage):
+    """
+    Jemandem eine private Nachricht schicken
+
+    Verwendung:
+      nachricht <Konto> <Text>
+      nachricht <Konto>, <Konto>, ... = <Text>
+      nachricht <Text>
+      nachricht
+      nachricht <Anzahl>
+      nachricht/letzte
+
+    Schalter:
+      letzte - zeigt, wem du zuletzt geschrieben hast
+      liste  - zeigt deine letzten Nachrichten (wie "nachricht" ohne Angaben)
+
+    Schickt eine Nachricht an ein Konto, egal wo dessen Figur gerade ist. Wer
+    nicht angemeldet ist, findet sie später in seiner Liste. Ohne Empfänger
+    geht der Text an den, dem du zuletzt geschrieben hast. Das
+    Gleichheitszeichen brauchst du für mehrere Empfänger.
+    """
+
+    key = "nachricht"
+    aliases = []
+    switch_options = ("letzte", "liste")
+    help_category = "Allgemein"
+
+    def get_pages(self, sent):
+        """
+        Get the private messages of the caller.
+
+        Args:
+            sent (bool): Those the caller sent, otherwise those received.
+
+        Returns:
+            list: The messages the caller may read, newest first.
+
+        """
+        caller = self.caller
+        get = Msg.objects.get_messages_by_sender if sent else Msg.objects.get_messages_by_receiver
+        # tagged as pages, or not tagged at all as older versions of Evennia left them
+        pages = get(caller).filter(
+            Q(db_tags__db_key__iexact="page", db_tags__db_category__iexact="comms")
+            | Q(db_tags__isnull=True)
+        )
+        return [
+            page
+            for page in pages.order_by("-db_date_created")
+            if page.access(caller, "read", default=True)
+        ]
+
+    def list_pages(self, pages, number=None):
+        """
+        Show the latest messages.
+
+        Args:
+            pages (list): Messages sent and received, oldest first.
+            number (int, optional): Show only this many of the latest.
+
+        """
+        caller = self.caller
+        if number is not None and len(pages) > number:
+            pages = pages[-number:]
+        lines = []
+        second_of_pair = False
+        for page in pages:
+            sending = caller in page.senders
+            # a message to oneself is in the list twice; the second one counts as received
+            if sending and caller in page.receivers:
+                sending = not second_of_pair
+                second_of_pair = not second_of_pair
+            color = "|c" if sending else "|g"
+            others = page.receivers if sending else page.senders
+            names = f"|n,{color}".join(obj.key for obj in others)
+            lines.append(
+                f"|w{datetime_format(page.date_created)}|n {'an' if sending else 'von'}"
+                f" {color}{names}|n: {page.message}"
+            )
+        if lines:
+            self.msg("Deine letzten Nachrichten:\n " + "\n ".join(lines))
+        else:
+            self.msg("Du hast noch keine Nachrichten geschickt oder bekommen.")
+
+    def func(self):
+        """
+        Send a private message or list the latest ones. Does what the parent
+        command does, with German switches and texts.
+
+        """
+        caller = self.caller
+        sent = self.get_pages(sent=True)
+
+        if "letzte" in self.switches:
+            if sent:
+                names = ", ".join(obj.key for obj in sent[0].receivers)
+                self.msg(f"Deine letzte Nachricht ging an |c{names}|n: {sent[0].message}")
+            else:
+                self.msg("Du hast noch niemandem geschrieben.")
+            return
+
+        targets, message, number = [], None, None
+        if self.rhs:
+            for name in self.lhslist:
+                target = caller.search(name)
+                if not target:
+                    return
+                targets.append(target)
+            message = self.rhs.strip()
+        elif self.args and "liste" not in self.switches:
+            first, _, rest = self.args.strip().partition(" ")
+            found = caller.search(first, quiet=True) if rest else None
+            if first.isnumeric():
+                number = int(first)
+            elif found:
+                targets, message = [found[0]], rest.strip()
+            else:
+                # no account of that name: all of it is the text
+                message = self.args.strip()
+
+        if not message:
+            pages = sorted(sent + self.get_pages(sent=False), key=lambda page: page.date_created)
+            self.list_pages(pages, number)
+            return
+
+        # without a receiver, write to the one written to last
+        targets = targets or (sent[0].receivers if sent else [])
+        if not targets:
+            self.msg("Wem willst du schreiben?")
+            return
+        allowed = [target for target in targets if target.access(caller, "msg")]
+        for target in targets:
+            if target not in allowed:
+                self.msg(f"Du darfst {target.key} keine Nachricht schicken.")
+        if not allowed:
+            return
+        if message.startswith(":"):
+            message = f"{caller.key} {message.strip(':').strip()}"
+        readers = " or ".join(f"id({obj.id})" for obj in allowed + [caller])
+        create_message(
+            caller,
+            message,
+            receivers=allowed,
+            locks=(
+                f"read:{readers} or perm(Admin);"
+                f"delete:id({caller.id}) or perm(Admin);"
+                f"edit:id({caller.id}) or perm(Admin)"
+            ),
+            tags=[("page", "comms")],
+        )
+        names = []
+        for target in allowed:
+            target.msg(f"|c{caller.key}|n |wschreibt dir:|n {message}")
+            online = not hasattr(target, "sessions") or target.sessions.count()
+            names.append(f"|c{target.key}|n" if online else f"|C{target.key}|n")
+            if not online:
+                self.msg(
+                    f"{names[-1]} ist nicht angemeldet. Die Nachricht steht dann dort in der"
+                    " Liste der Nachrichten."
+                )
+        self.msg(f"Du schreibst an {', '.join(names)}: '{message}'.")
+
+
+class CmdPasswort(default_cmds.CmdPassword):
+    """
+    Dein Passwort ändern
+
+    Verwendung:
+      passwort <altes Passwort> = <neues Passwort>
+
+    Ändert das Passwort deines Kontos. Wähle ein sicheres.
+    """
+
+    key = "passwort"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Change the password, if the old one is right and the new one is good enough."""
+        account = self.account
+        if not self.rhs:
+            self.msg("Verwendung: passwort <altes Passwort> = <neues Passwort>")
+            return
+        old, new = self.lhslist[0], self.rhslist[0]
+        valid, error = account.validate_password(new)
+        if not account.check_password(old):
+            self.msg("Das alte Passwort stimmt nicht.")
+        elif not valid:
+            # Django says what is wrong, in the language of the game
+            self.msg("\n".join(error.messages))
+        else:
+            account.set_password(new)
+            account.save()
+            self.msg("Passwort geändert.")
+            logger.log_sec(
+                f"Password Changed: {account} (Caller: {account}, IP: {self.session.address})."
+            )
+
+
+class CmdVerbindungen(default_cmds.CmdSessions):
+    """
+    Deine Verbindungen anzeigen
+
+    Verwendung:
+      verbindungen
+
+    Zeigt alle Verbindungen, mit denen dein Konto gerade angemeldet ist.
+    """
+
+    key = "verbindungen"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """List the sessions of the account."""
+        account = self.account
+        table = self.styled_table("|wNr.", "|wProtokoll", "|wRechner", "|wFigur", "|wRaum")
+        for session in sorted(account.sessions.all(), key=lambda sess: sess.sessid):
+            puppet = account.get_puppet(session)
+            address = session.address
+            table.add_row(
+                str(session.sessid),
+                str(session.protocol_key),
+                address[0] if isinstance(address, tuple) else address,
+                puppet.key if puppet else "-",
+                puppet.location.key if puppet and puppet.location else "-",
+            )
+        self.msg(f"|wDeine Verbindungen:|n\n{table}")
+
+
 class CmdHilfe(default_cmds.CmdHelp):
     """
     Hilfe anzeigen
@@ -1044,6 +1277,5 @@ class GermanAccountCmdSet(CmdSet):
 
     def at_cmdset_creation(self):
         """Populate the cmdset."""
-        self.add(CmdWer)
-        self.add(CmdEnde)
-        self.add(CmdHilfe)
+        for command in (CmdWer, CmdEnde, CmdNachricht, CmdPasswort, CmdVerbindungen, CmdHilfe):
+            self.add(command)

@@ -6,23 +6,26 @@ German versions of player commands that work next to the English ones, with
 grammatically correct names for the things they mention: "Du siehst: einen
 rostigen Dolch, zwei Lampen und eine Truhe."
 
-| Command      | Replaces    | Notes                                                    |
-| ------------ | ----------- | -------------------------------------------------------- |
-| `schau`      | `look`      | aliases `schaue`, `sieh`, `betrachte`, `b`               |
-| `nimm`       | `get`       | alias `nehme`; `nimm 2 Äpfel` takes several              |
-| `leg`        | `drop`      | alias `lege`                                             |
-| `gib`        | `give`      | alias `gebe`; `gib <thing> an <person>`                  |
-| `ausrüstung` | `inventory` | alias `ausr`                                             |
-| `sag`        | `say`       | alias `sage`                                             |
-| `flüster`    | `whisper`   | alias `flüstere`; `flüster <person> = <text>`            |
-| `mime`       | `pose`      |                                                          |
-| `beschreibe` | `setdesc`   |                                                          |
-| `kürzel`     | `nick`      | switches `/objekt`, `/konto`, `/löschen`, `/leeren`      |
-| `rechte`     | `access`    |                                                          |
-| `wer`        | `who`       | account command, see Installation                        |
-| `ende`       | `quit`      | alias `beenden`; account command, see Installation       |
-| `hilfe`      | `help`      | character and account command; `?` stays with `help`     |
-| `grammatik`  | -           | builders set, show and remove an object's grammar        |
+| Command        | Replaces    | Notes                                                |
+| -------------- | ----------- | ---------------------------------------------------- |
+| `schau`        | `look`      | aliases `schaue`, `sieh`, `betrachte`, `b`           |
+| `nimm`         | `get`       | alias `nehme`; `nimm 2 Äpfel` takes several          |
+| `leg`          | `drop`      | alias `lege`                                         |
+| `gib`          | `give`      | alias `gebe`; `gib <thing> an <person>`              |
+| `ausrüstung`   | `inventory` | alias `ausr`                                         |
+| `sag`          | `say`       | alias `sage`                                         |
+| `flüster`      | `whisper`   | alias `flüstere`; `flüster <person> = <text>`        |
+| `mime`         | `pose`      |                                                      |
+| `beschreibe`   | `setdesc`   |                                                      |
+| `kürzel`       | `nick`      | switches `/objekt`, `/konto`, `/löschen`, `/leeren`  |
+| `rechte`       | `access`    |                                                      |
+| `wer`          | `who`       | account command, see Installation                    |
+| `ende`         | `quit`      | alias `beenden`; account command, see Installation   |
+| `nachricht`    | `page`      | account command; switches `/letzte`, `/liste`        |
+| `passwort`     | `password`  | account command                                      |
+| `verbindungen` | `sessions`  | account command                                      |
+| `hilfe`        | `help`      | character and account command; `?` stays with `help` |
+| `grammatik`    | -           | builders set, show and remove an object's grammar    |
 
 The English commands stay available next to these. A command that shares
 an alias with another would replace it, so none of the German commands does:
@@ -160,8 +163,13 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
-- Of the account commands only `wer`, `ende` and `hilfe` are German. The
-  others and the login, builder and admin commands are English.
+- Of the account commands `wer`, `ende`, `hilfe`, `nachricht`, `passwort`
+  and `verbindungen` are German. The others and the login, builder and
+  admin commands are English.
+- `passwort` lets Django say what is wrong with a new password. That is
+  German with `USE_I18N = True` and `LANGUAGE_CODE = "de"`.
+- `nachricht` shows dates as Evennia formats them, with English month
+  names for messages older than a day, and in the `TIME_ZONE` of the game.
 - `hilfe` lists the English commands next to the German ones, under their
   English categories. With `HELP_MORE_ENABLED` (the default), long help
   texts are shown page by page with Evennia's own, English prompt.

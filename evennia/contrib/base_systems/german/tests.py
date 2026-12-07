@@ -20,6 +20,7 @@ from evennia import (
     search_tag,
 )
 from evennia.commands.cmdparser import cmdparser
+from evennia.comms.models import Msg
 from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
@@ -35,10 +36,13 @@ from .german import (
     CmdKuerzel,
     CmdLeg,
     CmdMime,
+    CmdNachricht,
     CmdNimm,
+    CmdPasswort,
     CmdRechte,
     CmdSag,
     CmdSchau,
+    CmdVerbindungen,
     CmdWer,
     GermanAccountCmdSet,
     GermanCmdSet,
@@ -642,11 +646,94 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.assertIn("|lchilfe kampf|lt", index)
         self.assertNotIn("|lchelp", index)
 
+    def test_nachricht(self):
+        call = lambda args, text, **kwargs: self.call(
+            CmdNachricht(), args, text, caller=self.account, **kwargs
+        )
+        call("", "Du hast noch keine Nachrichten geschickt oder bekommen.")
+        call("/letzte", "Du hast noch niemandem geschrieben.")
+        call("Hallo", "Wem willst du schreiben?")
+        call(
+            "TestAccount2 = Hallo",
+            "TestAccount2 ist nicht angemeldet. Die Nachricht steht dann dort in der Liste der"
+            " Nachrichten.|Du schreibst an TestAccount2: 'Hallo'.",
+        )
+        page = Msg.objects.get(db_tags__db_key="page", db_tags__db_category="comms")
+        self.assertEqual(page.senders, [self.account])
+        self.assertEqual(page.receivers, [self.account2])
+        # no equal sign, and no receiver at all: the one written to last
+        call("TestAccount2 wie geht es", "TestAccount2 ist nicht angemeldet")
+        call("bist du da", "TestAccount2 ist nicht angemeldet")
+        call("/letzte", "Deine letzte Nachricht ging an TestAccount2: bist du da")
+        text = call("", "Deine letzten Nachrichten:")
+        for part in ("an TestAccount2: Hallo", "an TestAccount2: wie geht es", "bist du da"):
+            self.assertIn(part, text)
+        self.assertNotIn("Hallo", call("2", "Deine letzten Nachrichten:"))
+        self.assertIn("Hallo", call("/liste", "Deine letzten Nachrichten:"))
+        # the other side
+        text = self.call(CmdNachricht(), "", "Deine letzten Nachrichten:", caller=self.account2)
+        self.assertIn("von TestAccount: Hallo", text)
+        call("Niemand = Hallo", "Could not find 'Niemand'.")
+
+    def test_nachricht_arrives(self):
+        self.call(
+            CmdNachricht(),
+            "TestAccount = Hallo",
+            "TestAccount2 schreibt dir: Hallo",
+            caller=self.account2,
+            receiver=self.account,
+        )
+        self.call(
+            CmdNachricht(),
+            "TestAccount = :winkt",
+            "TestAccount2 schreibt dir: TestAccount2 winkt",
+            caller=self.account2,
+            receiver=self.account,
+        )
+        # the receiver has a session, so nothing is said about being offline
+        self.call(
+            CmdNachricht(),
+            "TestAccount = Hallo",
+            "Du schreibst an TestAccount: 'Hallo'.",
+            caller=self.account2,
+        )
+
+    def test_nachricht_refused(self):
+        self.account2.locks.add("msg:false()")
+        self.call(
+            CmdNachricht(),
+            "TestAccount2 = Hallo",
+            "Du darfst TestAccount2 keine Nachricht schicken.",
+            caller=self.account,
+        )
+        self.assertFalse(Msg.objects.filter(db_tags__db_key="page").exists())
+
+    def test_passwort(self):
+        call = lambda args, text: self.call(CmdPasswort(), args, text, caller=self.account)
+        call("", "Verwendung: passwort <altes Passwort> = <neues Passwort>")
+        call("falsch = neuespasswort99", "Das alte Passwort stimmt nicht.")
+        call("testpassword = 123", "This password is too short.")
+        self.assertTrue(self.account.check_password("testpassword"))
+        call("testpassword = neuespasswort99", "Passwort geändert.")
+        self.assertTrue(self.account.check_password("neuespasswort99"))
+
+    def test_passwort_says_each_fault_once(self):
+        text = self.call(CmdPasswort(), "testpassword = 123", caller=self.account)
+        self.assertEqual(text.count("This password is too short."), 1)
+        self.assertGreater(len(text.split("\n")), 1)
+
+    def test_verbindungen(self):
+        text = self.call(CmdVerbindungen(), "", "Deine Verbindungen:", caller=self.account)
+        for part in ("Nr.", "Protokoll", "Rechner", "Figur", "Raum", "Char", "Room"):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("Deine Verbindungen:"), 1)
+
     def test_account_cmdset(self):
         cmdset = default_cmds.AccountCmdSet()
         cmdset.at_cmdset_creation()
         cmdset.add(GermanAccountCmdSet)
-        for key in ("wer", "ende", "hilfe", "who", "quit", "help"):
+        german = ("wer", "ende", "hilfe", "nachricht", "passwort", "verbindungen")
+        for key in german + ("who", "quit", "help", "page", "password"):
             self.assertTrue(cmdset.get(key), key)
 
     def test_cmdset_has_all_commands(self):
