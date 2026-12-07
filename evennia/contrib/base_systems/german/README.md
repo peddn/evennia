@@ -21,6 +21,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `rechte`     | `access`    |                                                          |
 | `wer`        | `who`       | account command, see Installation                        |
 | `ende`       | `quit`      | alias `beenden`; account command, see Installation       |
+| `hilfe`      | `help`      | character and account command; `?` stays with `help`     |
 | `grammatik`  | -           | builders set, show and remove an object's grammar        |
 
 The English commands stay available next to these. A command that shares
@@ -159,6 +160,9 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
-- Of the account commands only `wer` and `ende` are German. The others, the
-  login, builder and admin commands and `help` are English.
+- Of the account commands only `wer`, `ende` and `hilfe` are German. The
+  others and the login, builder and admin commands are English.
+- `hilfe` lists the English commands next to the German ones, under their
+  English categories. With `HELP_MORE_ENABLED` (the default), long help
+  texts are shown page by page with Evennia's own, English prompt.
 - A number in front counts in digits: `nimm 2 Äpfel`, not `nimm zwei Äpfel`.
