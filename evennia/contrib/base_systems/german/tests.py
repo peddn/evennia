@@ -18,6 +18,7 @@ from evennia import (
     default_cmds,
     search_tag,
 )
+from evennia.commands.cmdparser import cmdparser
 from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
 from evennia.utils.batchprocessors import BATCHCODE
 from evennia.utils.test_resources import BaseEvenniaCommandTest
@@ -458,6 +459,18 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             self.assertTrue(cmdset.get(key), key)
         self.assertEqual(CmdSag.aliases, ["sage"])
         self.assertEqual(CmdMime.aliases, [])
+
+    def test_sag_and_mime_need_a_space(self):
+        # unlike `say` and `pose`, which allow `"Hallo` and `:lacht`
+        cmdset = default_cmds.CharacterCmdSet()
+        cmdset.at_cmdset_creation()
+        cmdset.add(GermanCmdSet)
+        for raw in ("sagt Hallo", "sagenhaft", "sageHallo", "mimen wir", "mimelacht"):
+            self.assertEqual(cmdparser(raw, cmdset, self.char2), [], raw)
+        for raw, key in (("sag Hallo", "sag"), ("sage Hallo", "sag"), ("mime lacht", "mime")):
+            self.assertEqual([match[2].key for match in cmdparser(raw, cmdset, self.char2)], [key])
+        self.assertTrue(cmdparser('"Hallo', cmdset, self.char2))
+        self.assertTrue(cmdparser(":lacht", cmdset, self.char2))
 
     def test_sag_and_fluester_translated(self):
         # Evennia builds these sentences itself; the German comes from its translation
