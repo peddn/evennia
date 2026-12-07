@@ -9,19 +9,21 @@ adjective endings for the things they mention. See the README for setup.
 """
 
 import re
+import time
 
 from django.conf import settings
 from django.utils.translation import gettext as _
 
+import evennia
 from evennia import CmdSet, default_cmds
 from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
-from evennia.utils.utils import iter_to_str, make_iter
+from evennia.utils.utils import crop, iter_to_str, make_iter, time_format
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
-# switch of `spitzname` -> (Evennia's nick category, name shown to the player)
+# switch of `kürzel` -> (Evennia's nick category, name shown to the player)
 _NICK_TYPES = {
     "eingabe": ("inputline", "Eingabe"),
     "objekt": ("object", "Objekt"),
@@ -622,36 +624,36 @@ class CmdBeschreibe(default_cmds.CmdSetDesc):
         self.msg("Deine Beschreibung ist gesetzt.")
 
 
-class CmdSpitzname(default_cmds.CmdNick):
+class CmdKuerzel(default_cmds.CmdNick):
     """
     Eigene Kürzel festlegen
 
     Verwendung:
-      spitzname[/Schalter] <Kürzel> = <Ersetzung>
-      spitzname[/Schalter] <Kürzel>
-      spitzname/löschen <Kürzel> oder <Nummer>
-      spitznamen
+      kürzel
+      kürzel[/Schalter] <Kürzel> = <Ersetzung>
+      kürzel[/Schalter] <Kürzel>
+      kürzel/löschen <Kürzel> oder <Nummer>
 
     Schalter:
       eingabe - ersetzt in dem, was du eintippst (Vorgabe)
       objekt  - ersetzt beim Suchen nach Dingen und Personen
       konto   - ersetzt beim Suchen nach Konten
-      liste   - zeigt alle Kürzel (auch mit "spitznamen")
+      liste   - zeigt alle Kürzel (wie "kürzel" ohne Angaben)
       löschen - löscht ein Kürzel, nach Name oder nach Nummer in der Liste
       leeren  - löscht alle Kürzel
 
     Beispiele:
-      spitzname hi = sag Hallo, ich bin Sarah!
-      spitzname/objekt tom = der große Mann
-      spitzname ruf $1 $2 = flüster $1 = $2
+      kürzel hi = sag Hallo, ich bin Sarah!
+      kürzel/objekt tom = der große Mann
+      kürzel ruf $1 $2 = flüster $1 = $2
 
     Ein Kürzel ist eine Ersetzung, die nur für dich gilt. Mit $1, $2, ...
     fängst du Angaben ein und setzt sie in die Ersetzung ein. Niemand wird
     dadurch umbenannt.
     """
 
-    key = "spitzname"
-    aliases = ["spitznamen"]
+    key = "kürzel"
+    aliases = []
     switch_options = ("eingabe", "objekt", "konto", "liste", "löschen", "leeren")
     help_category = "Allgemein"
 
@@ -677,7 +679,7 @@ class CmdSpitzname(default_cmds.CmdNick):
             """Color the markers $1, *, ? and [..]."""
             return re.sub(r"(\$[0-9]+|\*|\?|\[.+?\])", r"|Y\1|n", text)
 
-        if "liste" in self.switches or self.cmdstring == "spitznamen":
+        if "liste" in self.switches or not (self.switches or self.args):
             if not nicks:
                 self.msg("|wKeine Kürzel festgelegt.|n")
                 return
@@ -699,12 +701,12 @@ class CmdSpitzname(default_cmds.CmdNick):
 
         if "löschen" in self.switches:
             if not self.lhs:
-                self.msg("Verwendung: spitzname/löschen <Kürzel> oder <Nummer>")
+                self.msg("Verwendung: kürzel/löschen <Kürzel> oder <Nummer>")
                 return
             wanted = self.lhs.lstrip("#")
             if wanted.isdigit():
                 if not 0 < int(wanted) <= len(nicks):
-                    self.msg("Diese Nummer gibt es nicht. Die Liste zeigt 'spitznamen'.")
+                    self.msg("Diese Nummer gibt es nicht. Die Liste zeigt 'kürzel'.")
                     return
                 found = [nicks[int(wanted) - 1]]
             else:
@@ -726,7 +728,7 @@ class CmdSpitzname(default_cmds.CmdNick):
             return
 
         if not self.lhs:
-            self.msg("Verwendung: spitzname[/Schalter] <Kürzel> = <Ersetzung>")
+            self.msg("Verwendung: kürzel[/Schalter] <Kürzel> = <Ersetzung>")
             return
 
         if not self.rhs:
@@ -793,6 +795,85 @@ class CmdRechte(default_cmds.CmdAccess):
         self.msg("\n".join(lines))
 
 
+class CmdWer(default_cmds.CmdWho):
+    """
+    Zeigen, wer gerade angemeldet ist
+
+    Verwendung:
+      wer
+    """
+
+    key = "wer"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """List connected accounts, with more columns for developers and admins."""
+        account = self.account
+        full = account.check_permstring("Developer") or account.check_permstring("Admins")
+        headers = ["|wKonto", "|wAngemeldet seit", "|wUntätig"]
+        if full:
+            headers += ["|wFigur", "|wRaum", "|wBefehle", "|wProtokoll", "|wRechner"]
+        table = self.styled_table(*headers)
+        sessions = evennia.SESSION_HANDLER.get_sessions()
+        for session in sorted(sessions, key=lambda sess: sess.account.key):
+            if not session.logged_in:
+                continue
+            row = [
+                crop(session.get_account().get_display_name(account), width=25),
+                time_format(time.time() - session.conn_time, 0),
+                time_format(time.time() - session.cmd_last_visible, 1),
+            ]
+            if full:
+                puppet = session.get_puppet()
+                address = session.address
+                row += [
+                    crop(puppet.get_display_name(account) if puppet else "-", width=25),
+                    crop(puppet.location.key if puppet and puppet.location else "-", width=25),
+                    session.cmd_total,
+                    session.protocol_key,
+                    address[0] if isinstance(address, tuple) else address,
+                ]
+            table.add_row(*row)
+        number = evennia.SESSION_HANDLER.account_count()
+        count = "Ein Konto ist" if number == 1 else f"{number} Konten sind"
+        self.msg(f"|wKonten:|n\n{table}\n{count} angemeldet.")
+
+
+class CmdEnde(default_cmds.CmdQuit):
+    """
+    Das Spiel verlassen
+
+    Verwendung:
+      ende
+      ende/alle
+
+    Trennt deine Verbindung. Mit /alle werden alle deine Verbindungen
+    getrennt, falls du mehrfach angemeldet bist.
+    """
+
+    key = "ende"
+    aliases = ["beenden"]
+    switch_options = ("alle",)
+    help_category = "Allgemein"
+
+    def func(self):
+        """Disconnect this session, or all sessions of the account."""
+        account = self.account
+        sessions = account.sessions.all()
+        leaving = sessions if "alle" in self.switches else [self.session]
+        remaining = len(sessions) - len(leaving)
+        if remaining == 1:
+            rest = "Eine weitere Verbindung bleibt bestehen."
+        elif remaining > 1:
+            rest = f"{remaining} weitere Verbindungen bleiben bestehen."
+        else:
+            rest = "Bis bald!"
+        account.msg(f"|RVerbindung wird getrennt.|n {rest}", session=self.session)
+        for session in leaving:
+            account.disconnect_session_from_account(session, "quit")
+
+
 class GermanCmdSet(CmdSet):
     """
     German player commands. They are added next to the English ones. None
@@ -813,8 +894,21 @@ class GermanCmdSet(CmdSet):
             CmdFluester,
             CmdMime,
             CmdBeschreibe,
-            CmdSpitzname,
+            CmdKuerzel,
             CmdRechte,
             CmdGrammatik,
         ):
             self.add(command)
+
+
+class GermanAccountCmdSet(CmdSet):
+    """
+    German commands of the account, for the `AccountCmdSet`. Players use
+    them in the middle of the game just like those of the character.
+
+    """
+
+    def at_cmdset_creation(self):
+        """Populate the cmdset."""
+        self.add(CmdWer)
+        self.add(CmdEnde)

@@ -25,16 +25,19 @@ from evennia.utils.test_resources import BaseEvenniaCommandTest
 from .german import (
     CmdAusruestung,
     CmdBeschreibe,
+    CmdEnde,
     CmdFluester,
     CmdGib,
     CmdGrammatik,
+    CmdKuerzel,
     CmdLeg,
     CmdMime,
     CmdNimm,
     CmdRechte,
     CmdSag,
     CmdSchau,
-    CmdSpitzname,
+    CmdWer,
+    GermanAccountCmdSet,
     GermanCmdSet,
     GermanObjectMixin,
 )
@@ -451,7 +454,7 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         cmdset = default_cmds.CharacterCmdSet()
         cmdset.at_cmdset_creation()
         cmdset.add(GermanCmdSet)
-        for key in ("say", "pose", "sag", "mime", "nick", "spitzname", "inventory", "get"):
+        for key in ("say", "pose", "sag", "mime", "nick", "kürzel", "inventory", "get"):
             self.assertTrue(cmdset.get(key), key)
         self.assertEqual(CmdSag.aliases, ["sage"])
         self.assertEqual(CmdMime.aliases, [])
@@ -493,12 +496,10 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_rechte(self):
         self.call(CmdRechte(), "", "Rangfolge der Berechtigungen", caller=self.char2)
 
-    def test_spitzname_set_show_list(self):
-        call = lambda args, text, **kw: self.call(
-            CmdSpitzname(), args, text, caller=self.char2, **kw
-        )
-        call("", "Verwendung: spitzname[/Schalter] <Kürzel> = <Ersetzung>")
-        call("", "Keine Kürzel festgelegt.", cmdstring="spitznamen")
+    def test_kuerzel_set_show_list(self):
+        call = lambda args, text, **kw: self.call(CmdKuerzel(), args, text, caller=self.char2, **kw)
+        call("", "Keine Kürzel festgelegt.")
+        call("= sag Hallo", "Verwendung: kürzel[/Schalter] <Kürzel> = <Ersetzung>")
         call("hi = sag Hallo", "Eingabe-Kürzel 'hi' steht jetzt für 'sag Hallo'.")
         self.assertEqual(self.char2.nicks.nickreplace("hi", categories=("inputline",)), "sag Hallo")
         call("hi = sag Hallo", "Dieses Eingabe-Kürzel gibt es schon.")
@@ -511,25 +512,42 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         call(
             "/objekt tom = der große Mann", "Objekt-Kürzel 'tom' steht jetzt für 'der große Mann'."
         )
-        call("", "Festgelegte Kürzel:", cmdstring="spitznamen")
+        call("", "Festgelegte Kürzel:")
         call("/liste", "Festgelegte Kürzel:")
         call(
             "bau $1 = create",
             "Im Kürzel und in der Ersetzung müssen dieselben $-Platzhalter stehen.",
         )
 
-    def test_spitzname_delete(self):
-        call = lambda args, text: self.call(CmdSpitzname(), args, text, caller=self.char2)
+    def test_kuerzel_delete(self):
+        call = lambda args, text: self.call(CmdKuerzel(), args, text, caller=self.char2)
         call("hi = sag Hallo", "Eingabe-Kürzel 'hi'")
         call("ho = sag Ho", "Eingabe-Kürzel 'ho'")
-        call("/löschen", "Verwendung: spitzname/löschen <Kürzel> oder <Nummer>")
-        call("/löschen 7", "Diese Nummer gibt es nicht. Die Liste zeigt 'spitznamen'.")
+        call("/löschen", "Verwendung: kürzel/löschen <Kürzel> oder <Nummer>")
+        call("/löschen 7", "Diese Nummer gibt es nicht. Die Liste zeigt 'kürzel'.")
         call("/löschen nix", "Kein passendes Kürzel gefunden.")
         call("/löschen hi", "Eingabe-Kürzel gelöscht: 'hi' -> 'sag Hallo'.")
         call("/löschen 1", "Eingabe-Kürzel gelöscht: 'ho' -> 'sag Ho'.")
         call("x = y", "Eingabe-Kürzel 'x'")
         call("/leeren", "Alle Kürzel gelöscht.")
         self.assertFalse(self.char2.nicks.get(category="inputline"))
+
+    def test_wer(self):
+        self.call(CmdWer(), "", "Konten:", caller=self.account)
+        text = self.call(CmdWer(), "", caller=self.account)
+        self.assertIn("Angemeldet seit", text)
+        self.assertNotIn("Account Name", text)
+        self.assertIn("angemeldet.", text)
+
+    def test_ende(self):
+        self.call(CmdEnde(), "", "Verbindung wird getrennt. Bis bald!", caller=self.account)
+
+    def test_account_cmdset(self):
+        cmdset = default_cmds.AccountCmdSet()
+        cmdset.at_cmdset_creation()
+        cmdset.add(GermanAccountCmdSet)
+        for key in ("wer", "ende", "who", "quit"):
+            self.assertTrue(cmdset.get(key), key)
 
     def test_cmdset_has_all_commands(self):
         cmdset = GermanCmdSet()
@@ -543,13 +561,13 @@ class TestGermanCommands(BaseEvenniaCommandTest):
                 "flüster",
                 "gib",
                 "grammatik",
+                "kürzel",
                 "leg",
                 "mime",
                 "nimm",
                 "rechte",
                 "sag",
                 "schau",
-                "spitzname",
             ],
         )
         for cmd in cmdset.commands:

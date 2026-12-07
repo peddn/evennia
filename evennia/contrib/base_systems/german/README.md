@@ -17,8 +17,10 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `flüster`    | `whisper`   | alias `flüstere`; `flüster <person> = <text>`            |
 | `mime`       | `pose`      |                                                          |
 | `beschreibe` | `setdesc`   |                                                          |
-| `spitzname`  | `nick`      | alias `spitznamen`; switches `/objekt`, `/löschen`, ...  |
+| `kürzel`     | `nick`      | switches `/objekt`, `/konto`, `/löschen`, `/leeren`      |
 | `rechte`     | `access`    |                                                          |
+| `wer`        | `who`       | account command, see Installation                        |
+| `ende`       | `quit`      | alias `beenden`; account command, see Installation       |
 | `grammatik`  | -           | builders set, show and remove an object's grammar        |
 
 The English commands stay available next to these. A command that shares
@@ -50,16 +52,22 @@ class ObjectParent(GermanObjectMixin):
     ...
 ```
 
-Add the commands:
+Add the commands. Those of the character and those of the account go into
+their own command sets:
 
 ```python
 # in mygame/commands/default_cmdsets.py
-from evennia.contrib.base_systems.german import GermanCmdSet
+from evennia.contrib.base_systems.german import GermanAccountCmdSet, GermanCmdSet
 
 class CharacterCmdSet(default_cmds.CharacterCmdSet):
     def at_cmdset_creation(self):
         super().at_cmdset_creation()
         self.add(GermanCmdSet)
+
+class AccountCmdSet(default_cmds.AccountCmdSet):
+    def at_cmdset_creation(self):
+        super().at_cmdset_creation()
+        self.add(GermanAccountCmdSet)
 ```
 
 ### Recommended settings
@@ -151,5 +159,6 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
-- All account, login, builder and admin commands are English, and so is `help`.
+- Of the account commands only `wer` and `ende` are German. The others, the
+  login, builder and admin commands and `help` are English.
 - A number in front counts in digits: `nimm 2 Äpfel`, not `nimm zwei Äpfel`.
