@@ -8,17 +8,25 @@ adjective endings for the things they mention. See the README for setup.
 
 """
 
+import re
+
 from django.conf import settings
 from django.utils.translation import gettext as _
 
 from evennia import CmdSet, default_cmds
-from evennia.typeclasses.attributes import AttributeProperty
+from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
 from evennia.utils.utils import iter_to_str, make_iter
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
+# switch of `spitzname` -> (Evennia's nick category, name shown to the player)
+_NICK_TYPES = {
+    "eingabe": ("inputline", "Eingabe"),
+    "objekt": ("object", "Objekt"),
+    "konto": ("account", "Konto"),
+}
 
 
 def numbered_names(things, looker, case="akk", **kwargs):
@@ -524,13 +532,12 @@ class CmdSag(default_cmds.CmdSay):
 
     Verwendung:
       sag <Text>
-      "<Text>
 
     Sprich zu allen an deinem Aufenthaltsort.
     """
 
     key = "sag"
-    aliases = ["sage", '"', "'"]
+    aliases = ["sage"]
     help_category = "Allgemein"
 
     def func(self):
@@ -571,7 +578,6 @@ class CmdMime(default_cmds.CmdPose):
 
     Verwendung:
       mime <Text>
-      :<Text>
 
     Beispiel:
       mime lehnt an der Wand und lächelt.
@@ -583,7 +589,7 @@ class CmdMime(default_cmds.CmdPose):
     """
 
     key = "mime"
-    aliases = [":", "emote"]
+    aliases = []
     help_category = "Allgemein"
 
     def func(self):
@@ -614,6 +620,144 @@ class CmdBeschreibe(default_cmds.CmdSetDesc):
             return
         self.caller.db.desc = self.args.strip()
         self.msg("Deine Beschreibung ist gesetzt.")
+
+
+class CmdSpitzname(default_cmds.CmdNick):
+    """
+    Eigene Kürzel festlegen
+
+    Verwendung:
+      spitzname[/Schalter] <Kürzel> = <Ersetzung>
+      spitzname[/Schalter] <Kürzel>
+      spitzname/löschen <Kürzel> oder <Nummer>
+      spitznamen
+
+    Schalter:
+      eingabe - ersetzt in dem, was du eintippst (Vorgabe)
+      objekt  - ersetzt beim Suchen nach Dingen und Personen
+      konto   - ersetzt beim Suchen nach Konten
+      liste   - zeigt alle Kürzel (auch mit "spitznamen")
+      löschen - löscht ein Kürzel, nach Name oder nach Nummer in der Liste
+      leeren  - löscht alle Kürzel
+
+    Beispiele:
+      spitzname hi = sag Hallo, ich bin Sarah!
+      spitzname/objekt tom = der große Mann
+      spitzname ruf $1 $2 = flüster $1 = $2
+
+    Ein Kürzel ist eine Ersetzung, die nur für dich gilt. Mit $1, $2, ...
+    fängst du Angaben ein und setzt sie in die Ersetzung ein. Niemand wird
+    dadurch umbenannt.
+    """
+
+    key = "spitzname"
+    aliases = ["spitznamen"]
+    switch_options = ("eingabe", "objekt", "konto", "liste", "löschen", "leeren")
+    help_category = "Allgemein"
+
+    def func(self):
+        """
+        Set, show, list or delete nicks. Does what the parent command does,
+        with German switches and texts.
+
+        """
+        caller = self.caller
+        chosen = [switch for switch in self.switches if switch in _NICK_TYPES]
+        # without a switch, new nicks are for the input line; lookups cover all
+        types = [_NICK_TYPES[switch] for switch in chosen] or list(_NICK_TYPES.values())
+        nicks = [
+            nick
+            for category, _name in _NICK_TYPES.values()
+            for nick in make_iter(caller.nicks.get(category=category, return_obj=True) or [])
+            if nick
+        ]
+        names = {category: name for category, name in _NICK_TYPES.values()}
+
+        def marked(text):
+            """Color the markers $1, *, ? and [..]."""
+            return re.sub(r"(\$[0-9]+|\*|\?|\[.+?\])", r"|Y\1|n", text)
+
+        if "liste" in self.switches or self.cmdstring == "spitznamen":
+            if not nicks:
+                self.msg("|wKeine Kürzel festgelegt.|n")
+                return
+            table = self.styled_table("#", "Art", "Kürzel", "Ersetzung")
+            for number, nick in enumerate(nicks, start=1):
+                _, _, pattern, replacement = nick.value
+                table.add_row(
+                    str(number), names[nick.db_category], marked(pattern), marked(replacement)
+                )
+            self.msg(f"|wFestgelegte Kürzel:|n\n{table}")
+            return
+
+        if "leeren" in self.switches:
+            caller.nicks.clear()
+            if caller.account:
+                caller.account.nicks.clear()
+            self.msg("Alle Kürzel gelöscht.")
+            return
+
+        if "löschen" in self.switches:
+            if not self.lhs:
+                self.msg("Verwendung: spitzname/löschen <Kürzel> oder <Nummer>")
+                return
+            wanted = self.lhs.lstrip("#")
+            if wanted.isdigit():
+                if not 0 < int(wanted) <= len(nicks):
+                    self.msg("Diese Nummer gibt es nicht. Die Liste zeigt 'spitznamen'.")
+                    return
+                found = [nicks[int(wanted) - 1]]
+            else:
+                found = [
+                    nick
+                    for category, _name in types
+                    if (nick := caller.nicks.get(wanted, category=category, return_obj=True))
+                ]
+            if not found:
+                self.msg("Kein passendes Kürzel gefunden.")
+                return
+            for nick in found:
+                _, _, pattern, replacement = nick.value
+                caller.nicks.remove(pattern, category=nick.db_category)
+                self.msg(
+                    f"{names[nick.db_category]}-Kürzel gelöscht:"
+                    f" '|w{pattern}|n' -> '|w{replacement}|n'."
+                )
+            return
+
+        if not self.lhs:
+            self.msg("Verwendung: spitzname[/Schalter] <Kürzel> = <Ersetzung>")
+            return
+
+        if not self.rhs:
+            # show what the nicks beginning like this stand for
+            lines = [
+                f"{names[nick.db_category]}-Kürzel: '{nick.value[2]}' -> '{nick.value[3]}'"
+                for nick in nicks
+                if nick.db_category in dict(types) and nick.value[2].startswith(self.lhs)
+            ]
+            self.msg("\n".join(lines) if lines else f"Kein Kürzel beginnt mit '{self.lhs}'.")
+            return
+
+        if self.rhs == self.lhs:
+            self.msg("Ein Kürzel für sich selbst ergibt keinen Sinn.")
+            return
+
+        lines = []
+        for category, name in [_NICK_TYPES[switch] for switch in chosen or ["eingabe"]]:
+            old = caller.nicks.get(key=self.lhs, category=category, return_obj=True)
+            previous = old.value[3] if old else None
+            if previous == self.rhs:
+                lines.append(f"Dieses {name}-Kürzel gibt es schon.")
+                continue
+            try:
+                caller.nicks.add(self.lhs, self.rhs, category=category)
+            except NickTemplateInvalid:
+                self.msg("Im Kürzel und in der Ersetzung müssen dieselben $-Platzhalter stehen.")
+                return
+            line = f"{name}-Kürzel '|w{self.lhs}|n' steht jetzt für '|w{self.rhs}|n'"
+            lines.append(f"{line} (vorher '|w{previous}|n')." if previous else f"{line}.")
+        self.msg(marked("\n".join(lines)))
 
 
 class CmdRechte(default_cmds.CmdAccess):
@@ -651,9 +795,9 @@ class CmdRechte(default_cmds.CmdAccess):
 
 class GermanCmdSet(CmdSet):
     """
-    German player commands. They are added next to the English ones, except
-    where they take over a short form: `sag` takes the quote characters and
-    replaces `say`, `mime` takes the colon and replaces `pose`.
+    German player commands. They are added next to the English ones. None
+    of them shares an alias with an English command, as that would replace
+    it: the short forms `"`, `'` and `:` stay with `say` and `pose`.
 
     """
 
@@ -669,6 +813,7 @@ class GermanCmdSet(CmdSet):
             CmdFluester,
             CmdMime,
             CmdBeschreibe,
+            CmdSpitzname,
             CmdRechte,
             CmdGrammatik,
         ):

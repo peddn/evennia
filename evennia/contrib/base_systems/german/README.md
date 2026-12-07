@@ -13,17 +13,19 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `leg`        | `drop`      | alias `lege`                                             |
 | `gib`        | `give`      | alias `gebe`; `gib <thing> an <person>`                  |
 | `ausrüstung` | `inventory` | alias `ausr`                                             |
-| `sag`        | `say`       | aliases `sage`, `"`, `'`                                 |
+| `sag`        | `say`       | alias `sage`                                             |
 | `flüster`    | `whisper`   | alias `flüstere`; `flüster <person> = <text>`            |
-| `mime`       | `pose`      | aliases `:`, `emote`                                     |
+| `mime`       | `pose`      |                                                          |
 | `beschreibe` | `setdesc`   |                                                          |
+| `spitzname`  | `nick`      | alias `spitznamen`; switches `/objekt`, `/löschen`, ...  |
 | `rechte`     | `access`    |                                                          |
 | `grammatik`  | -           | builders set, show and remove an object's grammar        |
 
-The English commands stay available next to these, with two exceptions:
-`sag` takes over the quote characters and `mime` the colon, and a command
-that shares an alias with another replaces it. So `say` and `pose` are gone
-once the German command set is added.
+The English commands stay available next to these. A command that shares
+an alias with another would replace it, so none of the German commands does:
+the short forms `"`, `'` and `:` stay with `say` and `pose`. With
+`LANGUAGE_CODE = "de"` they answer in German all the same, because Evennia
+builds those sentences itself.
 
 Things are named in the case the sentence needs: "Du nimmst einen rostigen
 Dolch", "Du gibst dem alten Händler einen rostigen Dolch".
@@ -149,5 +151,5 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
-- `nick` and all account, login, builder and admin commands are English.
+- All account, login, builder and admin commands are English, and so is `help`.
 - A number in front counts in digits: `nimm 2 Äpfel`, not `nimm zwei Äpfel`.

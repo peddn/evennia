@@ -15,6 +15,7 @@ from .german import (  # noqa
     CmdRechte,
     CmdSag,
     CmdSchau,
+    CmdSpitzname,
     GermanCmdSet,
     GermanObjectMixin,
     named,

@@ -15,6 +15,7 @@ from evennia import (
     DefaultObject,
     DefaultRoom,
     create_object,
+    default_cmds,
     search_tag,
 )
 from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
@@ -33,6 +34,7 @@ from .german import (
     CmdRechte,
     CmdSag,
     CmdSchau,
+    CmdSpitzname,
     GermanCmdSet,
     GermanObjectMixin,
 )
@@ -443,7 +445,16 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_sag(self):
         self.call(CmdSag(), "", "Was willst du sagen?", caller=self.char2)
         self.call(CmdSag(), "Hallo", 'You say, "Hallo"', caller=self.char2)
-        self.assertIn('"', CmdSag.aliases)
+
+    def test_short_forms_stay_with_the_english_commands(self):
+        # a command sharing an alias with another would replace it
+        cmdset = default_cmds.CharacterCmdSet()
+        cmdset.at_cmdset_creation()
+        cmdset.add(GermanCmdSet)
+        for key in ("say", "pose", "sag", "mime", "nick", "spitzname", "inventory", "get"):
+            self.assertTrue(cmdset.get(key), key)
+        self.assertEqual(CmdSag.aliases, ["sage"])
+        self.assertEqual(CmdMime.aliases, [])
 
     def test_sag_and_fluester_translated(self):
         # Evennia builds these sentences itself; the German comes from its translation
@@ -482,6 +493,44 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_rechte(self):
         self.call(CmdRechte(), "", "Rangfolge der Berechtigungen", caller=self.char2)
 
+    def test_spitzname_set_show_list(self):
+        call = lambda args, text, **kw: self.call(
+            CmdSpitzname(), args, text, caller=self.char2, **kw
+        )
+        call("", "Verwendung: spitzname[/Schalter] <Kürzel> = <Ersetzung>")
+        call("", "Keine Kürzel festgelegt.", cmdstring="spitznamen")
+        call("hi = sag Hallo", "Eingabe-Kürzel 'hi' steht jetzt für 'sag Hallo'.")
+        self.assertEqual(self.char2.nicks.nickreplace("hi", categories=("inputline",)), "sag Hallo")
+        call("hi = sag Hallo", "Dieses Eingabe-Kürzel gibt es schon.")
+        call(
+            "hi = sag Moin", "Eingabe-Kürzel 'hi' steht jetzt für 'sag Moin' (vorher 'sag Hallo')."
+        )
+        call("hi", "Eingabe-Kürzel: 'hi' -> 'sag Moin'")
+        call("ho", "Kein Kürzel beginnt mit 'ho'.")
+        call("hi = hi", "Ein Kürzel für sich selbst ergibt keinen Sinn.")
+        call(
+            "/objekt tom = der große Mann", "Objekt-Kürzel 'tom' steht jetzt für 'der große Mann'."
+        )
+        call("", "Festgelegte Kürzel:", cmdstring="spitznamen")
+        call("/liste", "Festgelegte Kürzel:")
+        call(
+            "bau $1 = create",
+            "Im Kürzel und in der Ersetzung müssen dieselben $-Platzhalter stehen.",
+        )
+
+    def test_spitzname_delete(self):
+        call = lambda args, text: self.call(CmdSpitzname(), args, text, caller=self.char2)
+        call("hi = sag Hallo", "Eingabe-Kürzel 'hi'")
+        call("ho = sag Ho", "Eingabe-Kürzel 'ho'")
+        call("/löschen", "Verwendung: spitzname/löschen <Kürzel> oder <Nummer>")
+        call("/löschen 7", "Diese Nummer gibt es nicht. Die Liste zeigt 'spitznamen'.")
+        call("/löschen nix", "Kein passendes Kürzel gefunden.")
+        call("/löschen hi", "Eingabe-Kürzel gelöscht: 'hi' -> 'sag Hallo'.")
+        call("/löschen 1", "Eingabe-Kürzel gelöscht: 'ho' -> 'sag Ho'.")
+        call("x = y", "Eingabe-Kürzel 'x'")
+        call("/leeren", "Alle Kürzel gelöscht.")
+        self.assertFalse(self.char2.nicks.get(category="inputline"))
+
     def test_cmdset_has_all_commands(self):
         cmdset = GermanCmdSet()
         cmdset.at_cmdset_creation()
@@ -500,6 +549,7 @@ class TestGermanCommands(BaseEvenniaCommandTest):
                 "rechte",
                 "sag",
                 "schau",
+                "spitzname",
             ],
         )
         for cmd in cmdset.commands:
