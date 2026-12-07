@@ -6,10 +6,31 @@ German versions of player commands that work next to the English ones, with
 grammatically correct names for the things they mention: "Du siehst: einen
 rostigen Dolch, zwei Lampen und eine Truhe."
 
-| Command     | Replaces | Notes                                                               |
-| ----------- | -------- | ------------------------------------------------------------------- |
-| `schau`     | `look`   | aliases `schaue`, `sieh`, `betrachte`, `b`                           |
-| `grammatik` | -        | builders set, show and remove an object's grammar                   |
+| Command      | Replaces    | Notes                                                    |
+| ------------ | ----------- | -------------------------------------------------------- |
+| `schau`      | `look`      | aliases `schaue`, `sieh`, `betrachte`, `b`               |
+| `nimm`       | `get`       | alias `nehme`; `nimm 2 Äpfel` takes several              |
+| `leg`        | `drop`      | alias `lege`                                             |
+| `gib`        | `give`      | alias `gebe`; `gib <thing> an <person>`                  |
+| `ausrüstung` | `inventory` | alias `ausr`                                             |
+| `sag`        | `say`       | alias `sage`                                             |
+| `flüster`    | `whisper`   | alias `flüstere`; `flüster <person> = <text>`            |
+| `mime`       | `pose`      |                                                          |
+| `beschreibe` | `setdesc`   |                                                          |
+| `kürzel`     | `nick`      | switches `/objekt`, `/konto`, `/löschen`, `/leeren`      |
+| `rechte`     | `access`    |                                                          |
+| `wer`        | `who`       | account command, see Installation                        |
+| `ende`       | `quit`      | alias `beenden`; account command, see Installation       |
+| `grammatik`  | -           | builders set, show and remove an object's grammar        |
+
+The English commands stay available next to these. A command that shares
+an alias with another would replace it, so none of the German commands does:
+the short forms `"`, `'` and `:` stay with `say` and `pose`. With
+`LANGUAGE_CODE = "de"` they answer in German all the same, because Evennia
+builds those sentences itself.
+
+Things are named in the case the sentence needs: "Du nimmst einen rostigen
+Dolch", "Du gibst dem alten Händler einen rostigen Dolch".
 
 Players can search with articles and inflected forms (`schau den rostigen
 Dolch`, `schau die Dolche`) and use `ich`, `mich`, `mir` and `hier` like `me`
@@ -31,16 +52,22 @@ class ObjectParent(GermanObjectMixin):
     ...
 ```
 
-Add the commands:
+Add the commands. Those of the character and those of the account go into
+their own command sets:
 
 ```python
 # in mygame/commands/default_cmdsets.py
-from evennia.contrib.base_systems.german import GermanCmdSet
+from evennia.contrib.base_systems.german import GermanAccountCmdSet, GermanCmdSet
 
 class CharacterCmdSet(default_cmds.CharacterCmdSet):
     def at_cmdset_creation(self):
         super().at_cmdset_creation()
         self.add(GermanCmdSet)
+
+class AccountCmdSet(default_cmds.AccountCmdSet):
+    def at_cmdset_creation(self):
+        super().at_cmdset_creation()
+        self.add(GermanAccountCmdSet)
 ```
 
 ### Recommended settings
@@ -51,8 +78,8 @@ let Evennia do the rest:
 ```python
 # in mygame/server/conf/settings.py
 
-# Evennia's own German texts, like "Ausgänge:", "Du siehst:" and
-# "Kann 'Besen' nicht finden."
+# Evennia's own German texts, like "Ausgänge:", "Du siehst:", "Kann 'Besen'
+# nicht finden." and the sentences of `sag` and `flüster`
 USE_I18N = True
 LANGUAGE_CODE = "de"
 
@@ -61,8 +88,9 @@ SEARCH_MULTIMATCH_REGEX = r"^(?P<number>[0-9]+)\.\s*(?P<name>.*)(?P<args>)$"
 SEARCH_MULTIMATCH_TEMPLATE = " {number}. {name}{aliases}{info}\n"
 ```
 
-Without the first two, the room description keeps Evennia's English labels:
-"You see: einen rostigen Dolch". With the last two, players can type `schau
+Without the first two, the room description keeps Evennia's English labels
+("You see: einen rostigen Dolch") and `sag` answers "You say, ...": Evennia
+builds those sentences itself, the contrib only adds the German command. With the last two, players can type `schau
 den 2. Apfel`; note that these apply to all commands of the game and replace
 the `Apfel-2` form.
 
@@ -131,3 +159,6 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
+- Of the account commands only `wer` and `ende` are German. The others, the
+  login, builder and admin commands and `help` are English.
+- A number in front counts in digits: `nimm 2 Äpfel`, not `nimm zwei Äpfel`.

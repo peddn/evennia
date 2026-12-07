@@ -589,26 +589,26 @@ msgstr "Du kannst da nicht hingehen."
 #: objects/objects.py:2916
 #, python-brace-format
 msgid "{self} whisper to {all_receivers}, \"|n{speech}|n\""
-msgstr ""
+msgstr "{self} flüsterst {all_receivers} zu: \"|n{speech}|n\""
 
 #: objects/objects.py:2920
 #, python-brace-format
 msgid "{object} whispers: \"|n{speech}|n\""
-msgstr ""
+msgstr "{object} flüstert dir zu: \"|n{speech}|n\""
 
 #: objects/objects.py:2923
 #, python-brace-format
 msgid "{self} say, \"|n{speech}|n\""
-msgstr ""
+msgstr "{self} sagst: \"|n{speech}|n\""
 
 #: objects/objects.py:2924
 #, python-brace-format
 msgid "{object} says, \"{speech}\""
-msgstr ""
+msgstr "{object} sagt: \"{speech}\""
 
 #: objects/objects.py:2933 objects/objects.py:2949 objects/objects.py:2976
 msgid "You"
-msgstr ""
+msgstr "Du"
 
 #: objects/objects.py:3034
 msgid "This is a character."
