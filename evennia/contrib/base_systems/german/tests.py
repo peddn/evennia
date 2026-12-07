@@ -11,6 +11,7 @@ from django.test import override_settings
 from django.utils.translation import trans_real
 
 from evennia import (
+    AccountDB,
     DefaultAccount,
     DefaultCharacter,
     DefaultExit,
@@ -21,6 +22,7 @@ from evennia import (
     default_cmds,
     search_tag,
 )
+from evennia.accounts.accounts import CREATION_THROTTLE
 from evennia.commands.cmdparser import cmdparser
 from evennia.comms.models import Msg
 from evennia.contrib.grid.extended_room.extended_room import ExtendedRoom
@@ -44,6 +46,7 @@ from .german import (
     CmdNimm,
     CmdPasswort,
     CmdRechte,
+    CmdRegistriere,
     CmdSag,
     CmdSchau,
     CmdSchauKonto,
@@ -55,6 +58,7 @@ from .german import (
     GermanAccountMixin,
     GermanCmdSet,
     GermanObjectMixin,
+    GermanUnloggedinCmdSet,
 )
 from .grammar import matches_phrase, noun_phrase, strip_article
 
@@ -198,6 +202,96 @@ class GermanExit(GermanObjectMixin, DefaultExit):
 
 class GermanExtendedRoom(GermanObjectMixin, ExtendedRoom):
     """Test typeclass, a room with details."""
+
+
+class TestGermanUnloggedin(BaseEvenniaCommandTest):
+    """Commands before logging in. The session is the caller there."""
+
+    def setUp(self):
+        super().setUp()
+        # Evennia allows few new accounts from one address in a short time
+        address = self.session.address
+        CREATION_THROTTLE.remove(address[0] if isinstance(address, (tuple, list)) else address)
+
+    def registriere(self, args, text=None, **kwargs):
+        """Run `registriere` as a session that is not logged in."""
+        return self.call(CmdRegistriere(), args, text, caller=self.session, **kwargs)
+
+    def test_usage(self):
+        usage = "Verwendung (ohne <>): registriere <Name> <Passwort>"
+        self.registriere("", usage)
+        self.registriere("Anna", usage)
+        self.assertIn("in doppelte Anführungszeichen", self.registriere(""))
+
+    @override_settings(NEW_ACCOUNT_REGISTRATION_ENABLED=False)
+    def test_disabled(self):
+        self.registriere("Anna geheimesWort77", "Neue Konten können zurzeit nicht angelegt werden.")
+        self.assertFalse(AccountDB.objects.filter(username="Anna").exists())
+
+    def question(self, args):
+        """Run `registriere` up to its question and return that."""
+        cmd = CmdRegistriere()
+        cmd.caller = cmd.session = self.session
+        cmd.args = args
+        return next(cmd.func())
+
+    def test_asks(self):
+        self.assertEqual(
+            self.question(" Anna geheimesWort77"),
+            "Du willst ein Konto 'Anna' mit dem Passwort 'geheimesWort77' anlegen."
+            "\nIst das so gewollt? [J]/N?",
+        )
+        self.assertIn(
+            "ein Konto 'Anna Lena' mit dem Passwort 'geheimes Wort 77'",
+            self.question(' "Anna    Lena" "geheimes Wort 77"'),
+        )
+
+    def test_creates(self):
+        text = self.registriere("Anna geheimesWort77", inputs=["j"])
+        self.assertIn("Das Konto 'Anna' ist angelegt. Willkommen!", text)
+        self.assertIn("Du kannst dich jetzt mit 'connect Anna <dein Passwort>' anmelden.", text)
+        self.assertTrue(AccountDB.objects.get(username="Anna").check_password("geheimesWort77"))
+
+    def test_enter_alone_means_yes(self):
+        self.registriere("Berta geheimesWort77", inputs=[""])
+        self.assertTrue(AccountDB.objects.filter(username="Berta").exists())
+
+    def test_no_aborts(self):
+        for number, answer in enumerate(("n", "N", "nein", "Nein")):
+            text = self.registriere(f"Clara{number} geheimesWort77", inputs=[answer])
+            self.assertIn("Abgebrochen.", text)
+            self.assertIn("Anführungszeichen", text)
+        self.assertFalse(AccountDB.objects.filter(username__startswith="Clara").exists())
+
+    def test_name_with_space(self):
+        # Evennia's default rules for names allow no spaces, so creating is faked here
+        with patch.object(DefaultAccount, "create", return_value=(self.account, [])) as create:
+            text = self.registriere('"Anna Lena" "geheimes Wort 77"', inputs=["j"])
+        self.assertEqual(create.call_args.kwargs["username"], "Anna Lena")
+        self.assertEqual(create.call_args.kwargs["password"], "geheimes Wort 77")
+        self.assertIn("mit 'connect \"Anna Lena\" <dein Passwort>' anmelden", text)
+        # and for real, Evennia says what is wrong with such a name
+        text = self.registriere('"Anna Lena" "geheimes Wort 77"', inputs=["j"])
+        self.assertIn("Enter a valid username.", text)
+
+    def test_normalized_name_is_announced(self):
+        text = self.registriere('"Anna    Lena" geheimesWort77', inputs=["n"])
+        self.assertIn("Hinweis: Dein Name wurde bereinigt", text)
+        self.assertNotIn("Hinweis", self.registriere("Anna geheimesWort77", inputs=["n"]))
+
+    def test_evennia_says_what_is_wrong(self):
+        text = self.registriere("Dora 123", inputs=["j"])
+        self.assertIn("This password is too short.", text)
+        self.assertNotIn("angelegt", text)
+        self.assertFalse(AccountDB.objects.filter(username="Dora").exists())
+
+    def test_cmdset(self):
+        cmdset = default_cmds.UnloggedinCmdSet()
+        cmdset.at_cmdset_creation()
+        cmdset.add(GermanUnloggedinCmdSet)
+        for key in ("registriere", "create", "connect"):
+            self.assertTrue(cmdset.get(key), key)
+        self.assertEqual(CmdRegistriere.aliases, [])
 
 
 class GermanAccount(GermanAccountMixin, DefaultAccount):
@@ -889,7 +983,7 @@ class TestGermanCommands(BaseEvenniaCommandTest):
     def test_package_offers_all_commands(self):
         from evennia.contrib.base_systems import german
 
-        for cmdset in (GermanCmdSet(), GermanAccountCmdSet()):
+        for cmdset in (GermanCmdSet(), GermanAccountCmdSet(), GermanUnloggedinCmdSet()):
             cmdset.at_cmdset_creation()
             for command in cmdset.commands:
                 name = type(command).__name__

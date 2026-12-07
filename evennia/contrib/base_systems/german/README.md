@@ -30,6 +30,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `passwort`     | `password`   | account command                                      |
 | `verbindungen` | `sessions`   | account command                                      |
 | `hilfe`        | `help`       | character and account command; `?` stays with `help` |
+| `registriere`  | `create`     | before logging in, see Installation                  |
 | `grammatik`    | -            | builders set, show and remove an object's grammar    |
 
 The English commands stay available next to these. A command that shares
@@ -61,12 +62,16 @@ class ObjectParent(GermanObjectMixin):
     ...
 ```
 
-Add the commands. Those of the character and those of the account go into
-their own command sets:
+Add the commands. Those of the character, those of the account and those
+used before logging in go into their own command sets:
 
 ```python
 # in mygame/commands/default_cmdsets.py
-from evennia.contrib.base_systems.german import GermanAccountCmdSet, GermanCmdSet
+from evennia.contrib.base_systems.german import (
+    GermanAccountCmdSet,
+    GermanCmdSet,
+    GermanUnloggedinCmdSet,
+)
 
 class CharacterCmdSet(default_cmds.CharacterCmdSet):
     def at_cmdset_creation(self):
@@ -77,6 +82,11 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
     def at_cmdset_creation(self):
         super().at_cmdset_creation()
         self.add(GermanAccountCmdSet)
+
+class UnloggedinCmdSet(default_cmds.UnloggedinCmdSet):
+    def at_cmdset_creation(self):
+        super().at_cmdset_creation()
+        self.add(GermanUnloggedinCmdSet)
 ```
 
 For games where players choose between several characters after logging
@@ -186,7 +196,9 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
 - Of the account commands the channel commands, `option` and a few more
-  are still English, as are the login, builder and admin commands.
+  are still English, as are the builder and admin commands. Before logging
+  in, only `registriere` is German: `connect` and the others are English,
+  and the connection screen is your game's own text.
 - `erschaffe <name>` turns umlauts into plain letters ("Jörg" becomes
   "Jorg"), as Evennia's `charcreate` does.
 - `passwort` lets Django say what is wrong with a new password. That is
