@@ -6,26 +6,31 @@ German versions of player commands that work next to the English ones, with
 grammatically correct names for the things they mention: "Du siehst: einen
 rostigen Dolch, zwei Lampen und eine Truhe."
 
-| Command        | Replaces    | Notes                                                |
-| -------------- | ----------- | ---------------------------------------------------- |
-| `schau`        | `look`      | aliases `schaue`, `sieh`, `betrachte`, `b`           |
-| `nimm`         | `get`       | alias `nehme`; `nimm 2 Äpfel` takes several          |
-| `leg`          | `drop`      | alias `lege`                                         |
-| `gib`          | `give`      | alias `gebe`; `gib <thing> an <person>`              |
-| `ausrüstung`   | `inventory` | alias `ausr`                                         |
-| `sag`          | `say`       | alias `sage`                                         |
-| `flüster`      | `whisper`   | alias `flüstere`; `flüster <person> = <text>`        |
-| `mime`         | `pose`      |                                                      |
-| `beschreibe`   | `setdesc`   |                                                      |
-| `kürzel`       | `nick`      | switches `/objekt`, `/konto`, `/löschen`, `/leeren`  |
-| `rechte`       | `access`    |                                                      |
-| `wer`          | `who`       | account command, see Installation                    |
-| `ende`         | `quit`      | alias `beenden`; account command, see Installation   |
-| `nachricht`    | `page`      | account command; switches `/letzte`, `/liste`        |
-| `passwort`     | `password`  | account command                                      |
-| `verbindungen` | `sessions`  | account command                                      |
-| `hilfe`        | `help`      | character and account command; `?` stays with `help` |
-| `grammatik`    | -           | builders set, show and remove an object's grammar    |
+| Command        | Replaces     | Notes                                                |
+| -------------- | ------------ | ---------------------------------------------------- |
+| `schau`        | `look`       | aliases `schaue`, `sieh`, `betrachte`, `b`           |
+| `nimm`         | `get`        | alias `nehme`; `nimm 2 Äpfel` takes several          |
+| `leg`          | `drop`       | alias `lege`                                         |
+| `gib`          | `give`       | alias `gebe`; `gib <thing> an <person>`              |
+| `ausrüstung`   | `inventory`  | alias `ausr`                                         |
+| `sag`          | `say`        | alias `sage`                                         |
+| `flüster`      | `whisper`    | alias `flüstere`; `flüster <person> = <text>`        |
+| `mime`         | `pose`       |                                                      |
+| `beschreibe`   | `setdesc`    |                                                      |
+| `kürzel`       | `nick`       | switches `/objekt`, `/konto`, `/löschen`, `/leeren`  |
+| `rechte`       | `access`     |                                                      |
+| `wer`          | `who`        | account command, see Installation                    |
+| `ende`         | `quit`       | alias `beenden`; account command, see Installation   |
+| `schau`        | `look`       | account command: the screen for choosing a character |
+| `spiele`       | `ic`         | account command; `spiele <character>`                |
+| `verlasse`     | `ooc`        | account command                                      |
+| `erschaffe`    | `charcreate` | account command; `erschaffe <name> [= description]`  |
+| `lösche`       | `chardelete` | account command; asks, and only `ja` deletes         |
+| `nachricht`    | `page`       | account command; switches `/letzte`, `/liste`        |
+| `passwort`     | `password`   | account command                                      |
+| `verbindungen` | `sessions`   | account command                                      |
+| `hilfe`        | `help`       | character and account command; `?` stays with `help` |
+| `grammatik`    | -            | builders set, show and remove an object's grammar    |
 
 The English commands stay available next to these. A command that shares
 an alias with another would replace it, so none of the German commands does:
@@ -73,6 +78,23 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
         super().at_cmdset_creation()
         self.add(GermanAccountCmdSet)
 ```
+
+For games where players choose between several characters after logging
+in (`AUTO_PUPPET_ON_LOGIN = False`), add the mixin for accounts as well. It
+turns the screen for choosing a character into German:
+
+```python
+# in mygame/typeclasses/accounts.py
+from evennia.contrib.base_systems.german import GermanAccountMixin
+
+class Account(GermanAccountMixin, DefaultAccount):
+    ...
+```
+
+The screen lists characters that carry a `chargen_step` Attribute as
+unfinished, as the `character_creator` contrib marks them. To use that
+contrib's menu, give `erschaffe` its `ContribCmdCharCreate` as parent in
+your game and write the menu in German.
 
 ### Recommended settings
 
@@ -163,9 +185,10 @@ that leaves those alone, for example the `wilderness`, `xyzgrid` and
 - English default commands keep working, but they do not ask for a case and
   so get the nominative, which is often wrong: "You pick up ein rostiger
   Dolch." Use the German commands instead.
-- Of the account commands `wer`, `ende`, `hilfe`, `nachricht`, `passwort`
-  and `verbindungen` are German. The others and the login, builder and
-  admin commands are English.
+- Of the account commands the channel commands, `option` and a few more
+  are still English, as are the login, builder and admin commands.
+- `erschaffe <name>` turns umlauts into plain letters ("Jörg" becomes
+  "Jorg"), as Evennia's `charcreate` does.
 - `passwort` lets Django say what is wrong with a new password. That is
   German with `USE_I18N = True` and `LANGUAGE_CODE = "de"`.
 - `nachricht` shows dates as Evennia formats them, with English month

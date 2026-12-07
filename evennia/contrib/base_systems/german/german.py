@@ -20,12 +20,14 @@ import evennia
 from evennia import CmdSet, create_message, default_cmds
 from evennia.comms.models import Msg
 from evennia.typeclasses.attributes import AttributeProperty, NickTemplateInvalid
-from evennia.utils import logger
+from evennia.utils import logger, search
+from evennia.utils.evmenu import get_input
 from evennia.utils.utils import (
     crop,
     datetime_format,
     dedent,
     format_grid,
+    is_iter,
     iter_to_str,
     make_iter,
     pad,
@@ -263,6 +265,101 @@ class GermanObjectMixin:
         things = self.filter_visible(self.contents_get(content_type="object"), looker, **kwargs)
         names = iter_to_str(numbered_names(things, looker, **kwargs), endsep=_(", and"))
         return f"|w{_('You see')}:|n {names}" if names else ""
+
+
+class GermanAccountMixin:
+    """
+    Add this to your Account typeclass, before the Evennia parent class.
+    It turns the screen for choosing a character into German.
+
+    """
+
+    ooc_appearance_template = """
+--------------------------------------------------------------------
+{header}
+
+{sessions}
+
+  |whilfe|n - weitere Befehle
+  |werschaffe <Name> [= Beschreibung]|n - neue Figur erstellen
+  |wlösche <Name>|n - eine Figur löschen
+  |wspiele <Name>|n - das Spiel als diese Figur betreten (|wverlasse|n führt zurück)
+  |wspiele|n - das Spiel als zuletzt gespielte Figur betreten
+
+{characters}
+{footer}
+--------------------------------------------------------------------
+""".strip()
+
+    def at_look(self, target=None, session=None, **kwargs):
+        """
+        Evennia hook, called when the account looks around. Same as the
+        parent method, with German texts. Characters with a `chargen_step`
+        Attribute, as the character_creator contrib sets it while a
+        character is being made, are listed as unfinished.
+
+        Args:
+            target (Object or list, optional): One object to look at, or the
+                characters of the account to list.
+            session (Session, optional): The session doing the looking.
+            **kwargs: Arbitrary data for use when overriding.
+
+        Returns:
+            str: What the account sees.
+
+        """
+        if target and not is_iter(target):
+            if hasattr(target, "return_appearance"):
+                return target.return_appearance(self)
+            return f"{target} lässt sich nicht ansehen."
+        characters = [character for character in target if character] if target else []
+        sessions = self.sessions.all()
+        if not sessions:
+            return ""
+
+        lines = ["|wVerbindungen:|n"]
+        for number, sess in enumerate(sessions, start=1):
+            address = sess.address[0] if isinstance(sess.address, tuple) else sess.address
+            mark = f"|w* {number}|n" if session and session.sessid == sess.sessid else f"  {number}"
+            lines.append(f"{mark} {sess.protocol_key} ({address})")
+        text_sessions = "\n".join(lines)
+
+        if not characters:
+            text_characters = "Du hast noch keine Figur. Erstelle eine mit |werschaffe|n."
+        else:
+            limit = settings.MAX_NR_CHARACTERS
+            limit = "unbegrenzt" if self.is_superuser or limit is None else limit
+            lines = [
+                f"|wDeine Figuren|n ({len(characters)}/{limit}, |wspiele <Name>|n zum Spielen):"
+            ]
+            for character in characters:
+                if character.db.chargen_step:
+                    # unfinished, and its name is only a placeholder
+                    lines.append(" - |Yin Arbeit|n (|werschaffe|n zum Weitermachen)")
+                    continue
+                permissions = ", ".join(character.permissions.all())
+                permissions = f" [{permissions}]" if permissions else ""
+                playing = character.sessions.all()
+                if not playing:
+                    lines.append(f" - {character.name}{permissions}")
+                for sess in playing:
+                    if sess in sessions:
+                        lines.append(
+                            f" - |G{character.name}|n{permissions}"
+                            f" (gespielt von dir in Verbindung {sessions.index(sess) + 1})"
+                        )
+                    else:
+                        lines.append(
+                            f" - |R{character.name}|n{permissions} (gespielt von jemand anderem)"
+                        )
+            text_characters = "\n".join(lines)
+
+        return self.ooc_appearance_template.format(
+            header=f"Konto |g{self.name}|n (du spielst gerade keine Figur)",
+            sessions=text_sessions,
+            characters=text_characters,
+            footer="",
+        )
 
 
 class CmdSchau(default_cmds.CmdLook):
@@ -900,6 +997,247 @@ class CmdEnde(default_cmds.CmdQuit):
             account.disconnect_session_from_account(session, "quit")
 
 
+def _only_one_character():
+    """
+    Check if the game is set up for one character per account that is
+    played at once after logging in. There is no screen for choosing a
+    character then.
+
+    Returns:
+        bool: True for such a game.
+
+    """
+    return settings.AUTO_PUPPET_ON_LOGIN and settings.MAX_NR_CHARACTERS == 1
+
+
+class CmdSchauKonto(default_cmds.CmdOOCLook):
+    """
+    Deine Figuren ansehen
+
+    Verwendung:
+      schau
+
+    Zeigt deine Verbindungen und deine Figuren, solange du keine Figur
+    spielst.
+    """
+
+    key = "schau"
+    aliases = ["schaue", "sieh", "betrachte", "b"]
+    help_category = "Allgemein"
+
+    def func(self):
+        """Show the screen for choosing a character."""
+        if self.session.puppet:
+            # only reached if the puppet has no command of this name itself
+            self.msg("Du kannst dich gerade nicht umsehen.")
+        elif _only_one_character() and self.playable:
+            self.msg("Du spielst gerade keine Figur.\nMit |wspiele|n kommst du zurück ins Spiel.")
+        else:
+            self.msg(self.account.at_look(target=self.playable, session=self.session))
+
+
+class CmdSpiele(default_cmds.CmdIC):
+    """
+    Das Spiel als eine deiner Figuren betreten
+
+    Verwendung:
+      spiele <Figur>
+      spiele
+
+    Ohne Namen betrittst du das Spiel als die Figur, die du zuletzt gespielt
+    hast. Eine Figur, die gerade jemand anderes spielt, kannst du nicht
+    übernehmen.
+    """
+
+    key = "spiele"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Become a character. Same steps as the parent command, with German texts."""
+        account = self.account
+        session = self.session
+        if not self.args:
+            candidates = [account.db._last_puppet] if account.db._last_puppet else []
+            if not candidates:
+                self.msg("Verwendung: spiele <Figur>")
+                return
+        else:
+            candidates = []
+            if account.characters:
+                candidates = make_iter(
+                    account.search(
+                        self.args, candidates=account.characters, search_object=True, quiet=True
+                    )
+                )
+            if account.locks.check_lockstring(account, "perm(Builder)"):
+                # builders may become other objects too, those nearby first
+                nearby = [
+                    obj
+                    for obj in (
+                        session.puppet.search(self.args, quiet=True) if session.puppet else []
+                    )
+                    if obj.access(account, "puppet")
+                ]
+                candidates = (
+                    nearby
+                    or candidates
+                    or [
+                        obj
+                        for obj in search.object_search(self.args)
+                        if obj.access(account, "puppet")
+                    ]
+                )
+        if not candidates:
+            self.msg("Eine solche Figur hast du nicht.")
+            return
+        if len(candidates) > 1:
+            names = ", ".join(f"{obj.key}(#{obj.id})" for obj in candidates)
+            self.msg(f"Mehrere tragen diesen Namen:\n {names}")
+            return
+        character = candidates[0]
+        try:
+            account.puppet_object(session, character)
+            account.db._last_puppet = character
+            logger.log_sec(
+                f"Puppet Success: (Caller: {account}, Target: {character}, IP: {session.address})."
+            )
+        except RuntimeError as exc:
+            self.msg(f"|rDu kannst |C{character.name}|r nicht spielen:|n {exc}")
+            logger.log_sec(
+                f"Puppet Failed: {exc} (Caller: {account}, Target: {character},"
+                f" IP: {session.address})."
+            )
+
+
+class CmdVerlasse(default_cmds.CmdOOC):
+    """
+    Deine Figur verlassen
+
+    Verwendung:
+      verlasse
+
+    Du verlässt deine Figur und kommst zur Übersicht deiner Figuren. Die
+    Verbindung zum Spiel bleibt bestehen.
+    """
+
+    key = "verlasse"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Stop playing the character and show the screen for choosing one."""
+        account = self.account
+        session = self.session
+        character = account.get_puppet(session)
+        if not character:
+            self.msg("Du spielst gerade keine Figur.")
+            return
+        account.db._last_puppet = character
+        try:
+            account.unpuppet_object(session)
+        except RuntimeError as exc:
+            self.msg(f"|rDu kannst |c{character}|r nicht verlassen:|n {exc}")
+            return
+        self.msg("\n|GDu verlässt deine Figur.|n\n")
+        if _only_one_character() and self.playable:
+            self.msg("Mit |wspiele|n kommst du zurück ins Spiel.")
+        else:
+            self.msg(account.at_look(target=self.playable, session=session))
+
+
+class CmdErschaffe(default_cmds.CmdCharCreate):
+    """
+    Eine neue Figur erstellen
+
+    Verwendung:
+      erschaffe <Name> [= Beschreibung]
+
+    Erstellt eine neue Figur, auf Wunsch gleich mit einer Beschreibung.
+    """
+
+    key = "erschaffe"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Create the character."""
+        if not self.args:
+            self.msg("Verwendung: erschaffe <Name> [= Beschreibung]")
+            return
+        character, errors = self.account.create_character(
+            key=self.lhs,
+            description=self.rhs or "Das ist eine Spielfigur.",
+            ip=self.session.address,
+        )
+        if errors:
+            self.msg("\n".join(make_iter(errors)))
+        if character:
+            self.msg(
+                f"Figur {character.key} erstellt. Mit |wspiele {character.key}|n betrittst du"
+                " das Spiel als diese Figur."
+            )
+
+
+class CmdLoesche(default_cmds.CmdCharDelete):
+    """
+    Eine deiner Figuren löschen - das lässt sich nicht rückgängig machen!
+
+    Verwendung:
+      lösche <Figur>
+
+    Löscht eine deiner Figuren endgültig, nach einer Rückfrage.
+    """
+
+    key = "lösche"
+    aliases = []
+    help_category = "Allgemein"
+
+    def func(self):
+        """Delete a character of the account, after asking."""
+        account = self.account
+        address = self.session.address
+        if not self.args:
+            self.msg("Verwendung: lösche <Figur>")
+            return
+        found = [
+            character
+            for character in make_iter(account.characters)
+            if character.key.lower() == self.args.lower()
+        ]
+        if not found:
+            self.msg("Eine solche Figur hast du nicht.")
+            return
+        if len(found) > 1:
+            self.msg(
+                "Abgebrochen: Zwei deiner Figuren tragen diesen Namen. Bitte die Verwaltung,"
+                " die richtige zu löschen."
+            )
+            return
+        character = found[0]
+        if not character.access(account, "delete"):
+            self.msg("Du darfst diese Figur nicht löschen.")
+            return
+
+        def answered(caller, prompt, answer):
+            """Delete if the answer is "ja"."""
+            if answer.strip().lower() != "ja":
+                self.msg("Nichts gelöscht.")
+                return
+            key = character.key
+            account.characters.remove(character)
+            character.delete()
+            self.msg(f"Die Figur '{key}' ist endgültig gelöscht.")
+            logger.log_sec(f"Character Deleted: {key} (Caller: {account}, IP: {address}).")
+
+        get_input(
+            account,
+            f"|rDas löscht '{character.key}' endgültig und lässt sich nicht rückgängig machen.|n"
+            " Fortfahren? ja/[nein]",
+            answered,
+        )
+
+
 class CmdNachricht(default_cmds.CmdPage):
     """
     Jemandem eine private Nachricht schicken
@@ -1279,5 +1617,17 @@ class GermanAccountCmdSet(CmdSet):
 
     def at_cmdset_creation(self):
         """Populate the cmdset."""
-        for command in (CmdWer, CmdEnde, CmdNachricht, CmdPasswort, CmdVerbindungen, CmdHilfe):
+        for command in (
+            CmdSchauKonto,
+            CmdSpiele,
+            CmdVerlasse,
+            CmdErschaffe,
+            CmdLoesche,
+            CmdWer,
+            CmdEnde,
+            CmdNachricht,
+            CmdPasswort,
+            CmdVerbindungen,
+            CmdHilfe,
+        ):
             self.add(command)

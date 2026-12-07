@@ -11,6 +11,7 @@ from django.test import override_settings
 from django.utils.translation import trans_real
 
 from evennia import (
+    DefaultAccount,
     DefaultCharacter,
     DefaultExit,
     DefaultObject,
@@ -30,12 +31,14 @@ from .german import (
     CmdAusruestung,
     CmdBeschreibe,
     CmdEnde,
+    CmdErschaffe,
     CmdFluester,
     CmdGib,
     CmdGrammatik,
     CmdHilfe,
     CmdKuerzel,
     CmdLeg,
+    CmdLoesche,
     CmdMime,
     CmdNachricht,
     CmdNimm,
@@ -43,9 +46,13 @@ from .german import (
     CmdRechte,
     CmdSag,
     CmdSchau,
+    CmdSchauKonto,
+    CmdSpiele,
     CmdVerbindungen,
+    CmdVerlasse,
     CmdWer,
     GermanAccountCmdSet,
+    GermanAccountMixin,
     GermanCmdSet,
     GermanObjectMixin,
 )
@@ -191,6 +198,136 @@ class GermanExit(GermanObjectMixin, DefaultExit):
 
 class GermanExtendedRoom(GermanObjectMixin, ExtendedRoom):
     """Test typeclass, a room with details."""
+
+
+class GermanAccount(GermanAccountMixin, DefaultAccount):
+    """Test typeclass."""
+
+
+class TestGermanAccount(BaseEvenniaCommandTest):
+    """The account outside of a character: the screen for choosing one, and its commands."""
+
+    account_typeclass = GermanAccount
+    character_typeclass = GermanCharacter
+
+    def setUp(self):
+        super().setUp()
+        self.account.characters.add(self.char1)
+        self.char1.permissions.clear()
+
+    def call_ooc(self, cmd, args, text=None, **kwargs):
+        """Run a command as the account."""
+        return self.call(cmd, args, text, caller=self.account, **kwargs)
+
+    def test_overview(self):
+        self.account.unpuppet_all()
+        with self.settings(MAX_NR_CHARACTERS=3):
+            text = self.account.at_look(target=self.account.characters, session=self.session)
+        for part in (
+            "Konto |gTestAccount|n (du spielst gerade keine Figur)",
+            "|wVerbindungen:|n\n|w* 1|n telnet (",
+            "|wDeine Figuren|n (1/3, |wspiele <Name>|n zum Spielen):\n - Char\n",
+            "|werschaffe <Name> [= Beschreibung]|n",
+            "|wlösche <Name>|n",
+            "|wverlasse|n",
+        ):
+            self.assertIn(part, text)
+        for english in ("Account |g", "session", "charcreate", "ic <name>", "Out-of-Character"):
+            self.assertNotIn(english, text)
+
+    def test_overview_counts_and_marks(self):
+        self.account.permissions.remove("Developer")
+        self.account.permissions.add("Player")
+        self.char1.permissions.add("Builder")
+        unfinished = create_object(GermanCharacter, key="x7Gh2", location=None)
+        unfinished.db.chargen_step = "menunode_welcome"
+        self.account.characters.add(unfinished)
+        with self.settings(MAX_NR_CHARACTERS=3):
+            text = self.account.at_look(target=self.account.characters, session=self.session)
+        self.assertIn("(2/3, ", text)
+        self.assertIn(" - |GChar|n [builder] (gespielt von dir in Verbindung 1)", text)
+        self.assertIn(" - |Yin Arbeit|n (|werschaffe|n zum Weitermachen)", text)
+        self.assertNotIn("x7Gh2", text)
+
+    def test_overview_without_characters(self):
+        text = self.account.at_look(target=[], session=self.session)
+        self.assertIn("Du hast noch keine Figur. Erstelle eine mit |werschaffe|n.", text)
+        # one object is simply looked at
+        self.assertIn("Char", self.account.at_look(target=self.char1, session=self.session))
+
+    def test_schau_as_account(self):
+        self.account.unpuppet_all()
+        with self.settings(AUTO_PUPPET_ON_LOGIN=False, MAX_NR_CHARACTERS=3):
+            self.call_ooc(CmdSchauKonto(), "", "Konto TestAccount (du spielst gerade keine Figur)")
+        with self.settings(AUTO_PUPPET_ON_LOGIN=True, MAX_NR_CHARACTERS=1):
+            self.call_ooc(
+                CmdSchauKonto(),
+                "",
+                "Du spielst gerade keine Figur.\nMit spiele kommst du zurück ins Spiel.",
+            )
+
+    def test_schau_of_the_character_wins(self):
+        # as Evennia does it for `look`: the account's command only shows without a character
+        self.assertLess(default_cmds.AccountCmdSet.priority, default_cmds.CharacterCmdSet.priority)
+        self.assertEqual(CmdSchauKonto.key, CmdSchau.key)
+        self.assertEqual(sorted(CmdSchauKonto.aliases), sorted(CmdSchau.aliases))
+
+    def test_spiele_and_verlasse(self):
+        with self.settings(AUTO_PUPPET_ON_LOGIN=False, MAX_NR_CHARACTERS=3):
+            text = self.call_ooc(CmdVerlasse(), "", "Du verlässt deine Figur.")
+            self.assertIn("Konto TestAccount", text)
+            self.assertIsNone(self.account.get_puppet(self.session))
+            self.call_ooc(CmdVerlasse(), "", "Du spielst gerade keine Figur.")
+            self.call_ooc(CmdSpiele(), "Niemand", "Eine solche Figur hast du nicht.")
+            self.call_ooc(CmdSpiele(), "Char", "You become Char.", receiver=self.char1)
+            self.assertEqual(self.account.get_puppet(self.session), self.char1)
+            # without a name: the one played last
+            self.call_ooc(CmdVerlasse(), "", "Du verlässt deine Figur.")
+            self.call_ooc(CmdSpiele(), "", "You become Char.", receiver=self.char1)
+
+    def test_spiele_without_last_character(self):
+        self.account.unpuppet_all()
+        self.account.db._last_puppet = None
+        self.call_ooc(CmdSpiele(), "", "Verwendung: spiele <Figur>")
+
+    def test_verlasse_with_one_character(self):
+        with self.settings(AUTO_PUPPET_ON_LOGIN=True, MAX_NR_CHARACTERS=1):
+            text = self.call_ooc(CmdVerlasse(), "", "Du verlässt deine Figur.")
+            self.assertIn("Mit spiele kommst du zurück ins Spiel.", text)
+            self.assertNotIn("Konto TestAccount", text)
+
+    def test_erschaffe(self):
+        self.call_ooc(CmdErschaffe(), "", "Verwendung: erschaffe <Name> [= Beschreibung]")
+        with self.settings(MAX_NR_CHARACTERS=3):
+            self.call_ooc(
+                CmdErschaffe(),
+                "Tom = Ein großer Mann.",
+                "Figur Tom erstellt. Mit spiele Tom betrittst du das Spiel als diese Figur.",
+            )
+        tom = [character for character in self.account.characters if character.key == "Tom"][0]
+        self.assertEqual(tom.db.desc, "Ein großer Mann.")
+
+    def test_loesche(self):
+        self.call_ooc(CmdLoesche(), "", "Verwendung: lösche <Figur>")
+        self.call_ooc(CmdLoesche(), "Niemand", "Eine solche Figur hast du nicht.")
+        prompt = (
+            "Das löscht 'Char' endgültig und lässt sich nicht rückgängig machen."
+            " Fortfahren? ja/[nein]"
+        )
+        self.call_ooc(CmdLoesche(), "Char", prompt)
+        answer = self.account.ndb._getinput._callback
+        answer(self.account, prompt, "yes")
+        self.assertIn(self.char1, self.account.characters)
+        self.call_ooc(CmdLoesche(), "char", prompt)
+        self.account.ndb._getinput._callback(self.account, prompt, "Ja")
+        self.assertNotIn(self.char1, self.account.characters)
+        self.assertIsNone(self.char1.pk)
+
+    def test_loesche_refused(self):
+        self.account.permissions.remove("Developer")
+        self.account.permissions.add("Player")
+        self.char1.locks.add("delete:none()")
+        self.call_ooc(CmdLoesche(), "Char", "Du darfst diese Figur nicht löschen.")
 
 
 class TestGermanCommands(BaseEvenniaCommandTest):
@@ -763,7 +900,18 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         cmdset.at_cmdset_creation()
         cmdset.add(GermanAccountCmdSet)
         german = ("wer", "ende", "hilfe", "nachricht", "passwort", "verbindungen")
-        for key in german + ("who", "quit", "help", "page", "password"):
+        german += ("schau", "spiele", "verlasse", "erschaffe", "lösche")
+        for key in german + (
+            "who",
+            "quit",
+            "help",
+            "page",
+            "password",
+            "look",
+            "ic",
+            "ooc",
+            "charcreate",
+        ):
             self.assertTrue(cmdset.get(key), key)
 
     def test_cmdset_has_all_commands(self):
