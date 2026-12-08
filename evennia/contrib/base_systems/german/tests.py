@@ -457,6 +457,15 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             caller=self.char2,
         )
 
+    def test_schau_room_characters(self):
+        # characters get article and adjectives and are counted like things;
+        # one without grammar, like a player's, keeps its bare name
+        for adjective in ("grau", "braun", "braun"):
+            rat = create_object(GermanCharacter, key="Ratte", location=self.room1)
+            rat.set_grammar("f", "Ratten", adjective=adjective)
+        text = self.room1.get_display_characters(self.char2)
+        self.assertEqual(text, "|wCharacters:|n Char, zwei braune Ratten, and eine graue Ratte")
+
     def test_schau_room_translated(self):
         # the test settings have no translations, so they are switched on by hand
         trans_real.activate("de")
