@@ -247,6 +247,30 @@ class GermanObjectMixin:
             or search(searchdata, candidates=candidates, **kwargs)
         )
 
+    def get_display_characters(self, looker, **kwargs):
+        """
+        Evennia hook, the characters line of the description. Same as the
+        parent method, but with article and adjectives, and counting those
+        together that share both name and grammar: "Personen: Anna, eine
+        graue Ratte und zwei braune Ratten". A character without grammar,
+        like a player's, is listed by its bare name.
+
+        Args:
+            looker (DefaultObject): Object doing the looking.
+            **kwargs: Arbitrary data for use when overriding.
+
+        Returns:
+            str: The characters line.
+
+        """
+        characters = self.filter_visible(
+            self.contents_get(content_type="character"), looker, **kwargs
+        )
+        names = iter_to_str(
+            numbered_names(characters, looker, case="nom", **kwargs), endsep=_(", and")
+        )
+        return f"|w{_('Characters')}:|n {names}" if names else ""
+
     def get_display_things(self, looker, **kwargs):
         """
         Evennia hook, the things line of the description. Same as the
