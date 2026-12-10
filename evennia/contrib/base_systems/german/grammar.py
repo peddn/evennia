@@ -120,7 +120,10 @@ def noun_phrase(
         ending = "en" if definite else _ENDINGS_PLURAL[case]
         noun = plural or noun
         if case == "dat":
-            noun = _inflect_head(noun, lambda head: head if head[-1] in "ns" else head + "n")
+            # no ending after -n and -s, nor on an empty name
+            noun = _inflect_head(
+                noun, lambda head: head + "n" if head and head[-1] not in "ns" else head
+            )
     return " ".join([article, *(f"{stem}{ending}" for stem in (adjective or "").split()), noun])
 
 
