@@ -165,6 +165,13 @@ class TestNounPhrase(TestCase):
             matches_phrase("altes Schwert aus Stahl", "Schwert aus Stahl", adjective="alt")
         )
 
+    def test_empty_name(self):
+        # a room on a map can have an empty key; searching must not fail on it
+        self.assertEqual(noun_phrase("", count=2, case="dat"), "zwei ")
+        self.assertFalse(matches_phrase("Tür", ""))
+        self.assertFalse(matches_phrase("n", ""))
+        self.assertFalse(matches_phrase("Tür", " "))
+
     def test_names_of_several_words(self):
         schwert = dict(noun="Schwert aus Stahl", gender="n", plural="Schwerter aus Stahl")
         self.assertEqual(noun_phrase(**schwert, case="gen"), "eines Schwerts aus Stahl")
