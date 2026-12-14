@@ -36,6 +36,11 @@ from evennia.utils.utils import (
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
+# `sag zu <someone> <text>`: the word after `sag`, what it stands for, and
+# how many words a name may have
+_SAY_TO = re.compile(r"(zu|zum|zur)\s+(.+)", re.IGNORECASE | re.DOTALL)
+_SAY_TO_ARTICLES = {"zu": "", "zum": "dem ", "zur": "der "}
+_SAY_TO_WORDS = 6
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
 # switch of `kürzel` -> (Evennia's nick category, name shown to the player)
@@ -78,6 +83,25 @@ def numbered_names(things, looker, case="akk", **kwargs):
         group[0].get_numbered_name(len(group), looker, key=name, case=case)[len(group) > 1]
         for (name, _grammar), group in sorted(groups.items())
     ]
+
+
+def _to_whom(obj, looker):
+    """
+    Name the one spoken to: "zum alten Händler", "zur Wirtin", "zu Anna".
+
+    Args:
+        obj (DefaultObject): Who is spoken to.
+        looker (DefaultObject): Who it is named for.
+
+    Returns:
+        str: The name in the dative, with "zu".
+
+    """
+    whom = f"zu {named(obj, looker, case='dat')}"
+    for long, short in (("zu dem ", "zum "), ("zu der ", "zur ")):
+        if whom.startswith(long):
+            return short + whom[len(long) :]
+    return whom
 
 
 def named(obj, looker, case="nom", definite=True):
@@ -677,8 +701,11 @@ class CmdSag(default_cmds.CmdSay):
 
     Verwendung:
       sag <Text>
+      sag zu <Person> <Text>
 
-    Sprich zu allen an deinem Aufenthaltsort.
+    Sprich zu allen an deinem Aufenthaltsort. Mit "zu" sprichst du jemanden
+    dort an; die anderen hören es trotzdem. Auch "zum" und "zur" gehen:
+    "sag zum Wirt Guten Abend".
     """
 
     key = "sag"
@@ -688,11 +715,59 @@ class CmdSag(default_cmds.CmdSay):
     help_category = "Allgemein"
 
     def func(self):
-        """Say something. Evennia builds the sentences, see its `at_say` hook."""
+        """
+        Say something. Evennia builds the sentences, see its `at_say` hook;
+        speech addressed to someone passes that hook the one spoken to as
+        `receivers`, so a game can let them react.
+        """
         if not self.args:
             self.msg("Was willst du sagen?")
             return
-        super().func()
+        target, speech = self.addressed()
+        if not target:
+            super().func()
+            return
+        caller = self.caller
+        speech = caller.at_pre_say(speech)
+        if not speech:
+            return
+        caller.at_say(
+            speech,
+            msg_self='Du sagst {whom}: "|n{speech}|n"',
+            msg_location='{object} sagt {whom}: "{speech}"',
+            receivers=target,
+            msg_receivers='{object} sagt zu dir: "|n{speech}|n"',
+            mapping={"whom": _to_whom(target, caller)},
+        )
+
+    def addressed(self):
+        """
+        Find out if the speech begins with "zu <someone here>".
+
+        The name ends where the words after "zu" name exactly one thing at
+        the caller's location, trying the longest run of words first:
+        "zu dem dicken Wirt angebot" speaks "angebot" to the Wirt. Only full
+        names count, in any case and with or without article and adjectives,
+        not their beginnings, so "zu viel gegessen" stays plain speech next
+        to a "Vielfraß".
+
+        Returns:
+            tuple: `(target, speech)`, or `(None, None)` for plain speech.
+
+        """
+        caller = self.caller
+        match = _SAY_TO.match(self.args.strip())
+        if not match or not caller.location:
+            return None, None
+        # "zum Wirt" is "zu dem Wirt"
+        rest = f"{_SAY_TO_ARTICLES[match.group(1).lower()]}{match.group(2)}"
+        for count in range(min(len(rest.split()) - 1, _SAY_TO_WORDS), 0, -1):
+            *name, speech = rest.split(None, count)
+            found = caller.search(" ".join(name), location=caller.location, exact=True, quiet=True)
+            found = [obj for obj in make_iter(found) if obj != caller]
+            if len(found) == 1:
+                return found[0], speech
+        return None, None
 
 
 class CmdFluester(default_cmds.CmdWhisper):

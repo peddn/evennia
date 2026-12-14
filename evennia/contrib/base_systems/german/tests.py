@@ -704,6 +704,57 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(CmdSag(), "", "Was willst du sagen?", caller=self.char2)
         self.call(CmdSag(), "Hallo", 'You say, "Hallo"', caller=self.char2)
 
+    def test_sag_zu(self):
+        keeper = create_object(GermanCharacter, key="Wirt", location=self.room1)
+        keeper.set_grammar("m", "Wirte", "dick")
+        create_object(GermanCharacter, key="Vielfraß", location=self.room1)
+        heard = []
+        keeper.at_msg_receive = lambda text=None, from_obj=None, **kwargs: heard.append(text)
+        call = self.call
+        # the name ends where the words name someone here, longest first
+        call(CmdSag(), "zu Wirt angebot", 'Du sagst zum dicken Wirt: "angebot"', caller=self.char2)
+        call(
+            CmdSag(),
+            "zu dem dicken Wirt Was ist  im Keller los?",
+            'Du sagst zum dicken Wirt: "Was ist  im Keller los?"',
+            caller=self.char2,
+        )
+        call(CmdSag(), "zum Wirt Hallo", 'Du sagst zum dicken Wirt: "Hallo"', caller=self.char2)
+        call(CmdSag(), "ZU wirt Hallo", 'Du sagst zum dicken Wirt: "Hallo"', caller=self.char2)
+        # the one spoken to and the others read their own sentence
+        call(
+            CmdSag(),
+            "zu Wirt Hallo",
+            'Char2 sagt zum dicken Wirt: "Hallo"',
+            caller=self.char2,
+            receiver=self.char1,
+        )
+        self.assertEqual(heard[-1], ('Char2 sagt zu dir: "|nHallo|n"', {"type": "say"}))
+        # a name without article keeps none
+        call(CmdSag(), "zu Char Hallo", 'Du sagst zu Char: "Hallo"', caller=self.char2)
+
+    def test_sag_zu_falls_back_to_plain_speech(self):
+        create_object(GermanCharacter, key="Vielfraß", location=self.room1)
+        call = self.call
+        # only full names count, not their beginnings
+        call(CmdSag(), "zu viel gegessen", 'You say, "zu viel gegessen"', caller=self.char2)
+        # nobody of that name here, nothing to say to them, or oneself
+        call(CmdSag(), "zu Anna Hallo", 'You say, "zu Anna Hallo"', caller=self.char2)
+        call(CmdSag(), "zu Char", 'You say, "zu Char"', caller=self.char2)
+        call(CmdSag(), "zu Char2 Hallo", 'You say, "zu Char2 Hallo"', caller=self.char2)
+        call(CmdSag(), "zusammen sind wir stark", 'You say, "zusammen', caller=self.char2)
+        # two of the same name: plain speech rather than a guess
+        for _ in range(2):
+            create_object(GermanCharacter, key="Ratte", location=self.room1)
+        call(CmdSag(), "zu Ratte Hallo", 'You say, "zu Ratte Hallo"', caller=self.char2)
+
+    def test_sag_zu_passes_the_one_spoken_to_on(self):
+        # a game reacts in `at_say`, which gets them as `receivers`
+        with patch.object(GermanCharacter, "at_say") as at_say:
+            self.call(CmdSag(), "zu Char Hallo", caller=self.char2)
+        self.assertEqual(at_say.call_args.args, ("Hallo",))
+        self.assertEqual(at_say.call_args.kwargs["receivers"], self.char1)
+
     def test_short_forms_stay_with_the_english_commands(self):
         # a command sharing an alias with another would replace it
         cmdset = default_cmds.CharacterCmdSet()
