@@ -36,11 +36,9 @@ from evennia.utils.utils import (
 
 from .grammar import matches_phrase, noun_phrase, strip_article
 
-# `sag zu <someone> <text>`: the word after `sag`, what it stands for, and
-# how many words a name may have
+# `sag zu <someone> <text>`: the word after `sag` and what it stands for
 _SAY_TO = re.compile(r"(zu|zum|zur)\s+(.+)", re.IGNORECASE | re.DOTALL)
 _SAY_TO_ARTICLES = {"zu": "", "zum": "dem ", "zur": "der "}
-_SAY_TO_WORDS = 6
 _SELF_WORDS = {"ich": "me", "mich": "me", "mir": "me", "hier": "here"}
 _GRAMMAR = ("gender", "plural", "adjective", "oblique", "genitive")
 # switch of `kürzel` -> (Evennia's nick category, name shown to the player)
@@ -83,6 +81,57 @@ def numbered_names(things, looker, case="akk", **kwargs):
         group[0].get_numbered_name(len(group), looker, key=name, case=case)[len(group) > 1]
         for (name, _grammar), group in sorted(groups.items())
     ]
+
+
+def _leading_name(caller, text, words=6):
+    """
+    Split text that begins with the name of something at the caller's
+    location: "dem dicken Wirt 250 Lapis" names the Wirt and leaves "250
+    Lapis". The longest run of words that names exactly one thing wins. Only
+    full names count, in any case and with or without article and
+    adjectives, not their beginnings.
+
+    Args:
+        caller (DefaultObject): Who is looking.
+        text (str): The text.
+        words (int): How many words a name may have.
+
+    Returns:
+        tuple: `(obj, rest)`, or `(None, None)` if the text does not begin
+        with such a name or nothing follows it.
+
+    """
+    if not caller.location:
+        return None, None
+    for count in range(min(len(text.split()) - 1, words), 0, -1):
+        *name, rest = text.split(None, count)
+        found = caller.search(" ".join(name), location=caller.location, exact=True, quiet=True)
+        found = [obj for obj in make_iter(found) if obj != caller]
+        if len(found) == 1:
+            return found[0], rest
+    return None, None
+
+
+def _portion(objs, number):
+    """
+    Take a part of a pile. A pile is one object standing for many units,
+    like coins; it has a method `split_off(number)` that returns an object
+    holding just that many units: itself for all of them, a new object next
+    to it for fewer, None if it has not that many.
+
+    Args:
+        objs (list): What a command found.
+        number (int): The number the player gave, or 0.
+
+    Returns:
+        list or None: What to move: the part of the pile, or `objs` as they
+        are if there is no number or no pile. None if the pile is too small.
+
+    """
+    if not number or len(objs) != 1 or not callable(getattr(objs[0], "split_off", None)):
+        return objs
+    part = objs[0].split_off(number)
+    return [part] if part else None
 
 
 def _to_whom(obj, looker):
@@ -554,6 +603,12 @@ class CmdNimm(default_cmds.CmdGet):
                 return
             if not obj.at_pre_get(caller):
                 return
+        objs = _portion(objs, self.number)
+        if objs is None:
+            self.msg("So viel ist nicht da.")
+            return
+        # named before moving: a pile may merge with another where it arrives
+        name = objs[0].get_numbered_name(len(objs), caller, case="akk", return_string=True)
         moved = []
         for obj in objs:
             if obj.move_to(caller, quiet=True, move_type="get"):
@@ -562,7 +617,8 @@ class CmdNimm(default_cmds.CmdGet):
         if not moved:
             self.msg("Das lässt sich nicht aufheben.")
             return
-        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        if len(moved) != len(objs):
+            name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
         caller.msg(f"Du nimmst {name}.")
         caller.location.msg_contents(
             f"{{actor}} nimmt {name}.", exclude=caller, mapping={"actor": caller}
@@ -603,6 +659,12 @@ class CmdLeg(default_cmds.CmdDrop):
         for obj in objs:
             if not obj.at_pre_drop(caller):
                 return
+        objs = _portion(objs, self.number)
+        if objs is None:
+            self.msg("So viel hast du nicht.")
+            return
+        # named before moving: a pile may merge with another where it arrives
+        name = objs[0].get_numbered_name(len(objs), caller, case="akk", return_string=True)
         moved = []
         for obj in objs:
             if obj.move_to(caller.location, quiet=True, move_type="drop"):
@@ -611,7 +673,8 @@ class CmdLeg(default_cmds.CmdDrop):
         if not moved:
             self.msg("Das lässt sich nicht ablegen.")
             return
-        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        if len(moved) != len(objs):
+            name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
         caller.msg(f"Du legst {name} ab.")
         caller.location.msg_contents(
             f"{{actor}} legt {name} ab.", exclude=caller, mapping={"actor": caller}
@@ -624,9 +687,12 @@ class CmdGib(default_cmds.CmdGive):
 
     Verwendung:
       gib <Gegenstand> an <Person>
+      gib <Person> <Gegenstand>
       gib <Gegenstand> = <Person>
 
-    Gibt etwas, das du bei dir trägst, an jemanden in deiner Nähe.
+    Gibt etwas, das du bei dir trägst, an jemanden in deiner Nähe. Mit einer
+    Zahl gibst du mehrere gleiche Dinge oder einen Teil von einem Haufen:
+    "gib dem Wirt 250 Lapis".
     """
 
     key = "gib"
@@ -637,19 +703,27 @@ class CmdGib(default_cmds.CmdGive):
     def func(self):
         """Give things away. Same steps as the parent command, with German texts."""
         caller = self.caller
-        if not self.args or not self.rhs:
+        what, wanted, target = self.lhs, self.number, None
+        if self.args and not self.rhs:
+            # `gib <Person> <Gegenstand>`: the one who gets it comes first
+            target, what = _leading_name(caller, self.args.strip())
+            if target:
+                count, *more = what.split(maxsplit=1)
+                wanted = int(count) if more and count.isdecimal() else 0
+                what = more[0] if wanted else what
+        if not self.args or not (self.rhs or target):
             self.msg("Verwendung: gib <Gegenstand> an <Person>")
             return
         to_give = caller.search(
-            self.lhs,
+            what,
             location=caller,
-            nofound_string=f"Du trägst nichts bei dir, das '{self.lhs}' heißt.",
-            multimatch_string=f"Du trägst mehr als eines bei dir, das '{self.lhs}' heißt:",
-            stacked=self.number,
+            nofound_string=f"Du trägst nichts bei dir, das '{what}' heißt.",
+            multimatch_string=f"Du trägst mehr als eines bei dir, das '{what}' heißt:",
+            stacked=wanted,
         )
         if not to_give:
             return
-        target = caller.search(self.rhs)
+        target = target or caller.search(self.rhs)
         if not target:
             return
         to_give = make_iter(to_give)
@@ -661,6 +735,12 @@ class CmdGib(default_cmds.CmdGive):
         for obj in to_give:
             if not obj.at_pre_give(caller, target):
                 return
+        to_give = _portion(to_give, wanted)
+        if to_give is None:
+            self.msg("So viel hast du nicht.")
+            return
+        # named before moving: a pile may merge with another where it arrives
+        name = to_give[0].get_numbered_name(len(to_give), caller, case="akk", return_string=True)
         moved = []
         for obj in to_give:
             if obj.move_to(target, quiet=True, move_type="give"):
@@ -670,7 +750,8 @@ class CmdGib(default_cmds.CmdGive):
         if not moved:
             self.msg(f"Das kannst du {receiver} nicht geben.")
             return
-        name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
+        if len(moved) != len(to_give):
+            name = moved[0].get_numbered_name(len(moved), caller, case="akk", return_string=True)
         caller.msg(f"Du gibst {receiver} {name}.")
         target.msg(f"{named(caller, target)} gibt dir {name}.")
 
@@ -755,19 +836,12 @@ class CmdSag(default_cmds.CmdSay):
             tuple: `(target, speech)`, or `(None, None)` for plain speech.
 
         """
-        caller = self.caller
         match = _SAY_TO.match(self.args.strip())
-        if not match or not caller.location:
+        if not match:
             return None, None
         # "zum Wirt" is "zu dem Wirt"
         rest = f"{_SAY_TO_ARTICLES[match.group(1).lower()]}{match.group(2)}"
-        for count in range(min(len(rest.split()) - 1, _SAY_TO_WORDS), 0, -1):
-            *name, speech = rest.split(None, count)
-            found = caller.search(" ".join(name), location=caller.location, exact=True, quiet=True)
-            found = [obj for obj in make_iter(found) if obj != caller]
-            if len(found) == 1:
-                return found[0], speech
-        return None, None
+        return _leading_name(self.caller, rest)
 
 
 class CmdFluester(default_cmds.CmdWhisper):

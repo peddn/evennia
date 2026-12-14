@@ -195,6 +195,33 @@ class GermanObject(GermanObjectMixin, DefaultObject):
     """Test typeclass."""
 
 
+class GermanPile(GermanObjectMixin, DefaultObject):
+    """A pile of coins, as a game might write it: one object for many units."""
+
+    def get_numbered_name(self, count, looker, **kwargs):
+        text = f"{self.db.amount} {self.key}"
+        return text if kwargs.get("return_string") else (text, text)
+
+    def split_off(self, number):
+        if number > self.db.amount:
+            return None
+        if number == self.db.amount:
+            return self
+        self.db.amount -= number
+        # placed without the move hooks, or it would merge right back
+        part = create_object(GermanPile, key=self.key)
+        part.db.amount = number
+        part.location = self.location
+        return part
+
+    def at_post_move(self, source_location, **kwargs):
+        # merges with a pile that is already there
+        for other in list(self.location.contents):
+            if other is not self and isinstance(other, GermanPile):
+                self.db.amount += other.db.amount
+                other.delete()
+
+
 class GermanCharacter(GermanObjectMixin, DefaultCharacter):
     """Test typeclass."""
 
@@ -697,6 +724,81 @@ class TestGermanCommands(BaseEvenniaCommandTest):
             CmdBesitz(),
             "",
             "Du trägst bei dir: einen rostigen Dolch und eine Lampe.",
+            caller=self.char2,
+        )
+
+    def pile(self, amount, location):
+        """A pile of coins somewhere."""
+        pile = create_object(GermanPile, key="Taler", location=location)
+        pile.db.amount = amount
+        return pile
+
+    def test_piles_split_and_merge(self):
+        ground = self.pile(1000, self.room1)
+        call = self.call
+        call(CmdNimm(), "2000 Taler", "So viel ist nicht da.", caller=self.char2)
+        # a part of it: named as what moves, not as what it becomes
+        call(CmdNimm(), "250 Taler", "Du nimmst 250 Taler.", caller=self.char2)
+        self.assertEqual(ground.db.amount, 750)
+        (purse,) = self.char2.contents
+        self.assertEqual(purse.db.amount, 250)
+        call(CmdNimm(), "50 Taler", "Du nimmst 50 Taler.", caller=self.char2)
+        (purse,) = self.char2.contents
+        self.assertEqual(purse.db.amount, 300)
+        # without a number, or with all of them, the whole pile moves
+        call(CmdNimm(), "Taler", "Du nimmst 700 Taler.", caller=self.char2)
+        (purse,) = self.char2.contents
+        self.assertEqual(purse.db.amount, 1000)
+        self.assertFalse([obj for obj in self.room1.contents if isinstance(obj, GermanPile)])
+        call(CmdLeg(), "5000 Taler", "So viel hast du nicht.", caller=self.char2)
+        call(CmdLeg(), "100 Taler", "Du legst 100 Taler ab.", caller=self.char2)
+        call(CmdLeg(), "1 Taler", "Du legst 1 Taler ab.", caller=self.char2)
+        (ground,) = [obj for obj in self.room1.contents if isinstance(obj, GermanPile)]
+        self.assertEqual((ground.db.amount, self.char2.contents[0].db.amount), (101, 899))
+
+    def test_gib_a_part_of_a_pile(self):
+        self.pile(1000, self.char2)
+        self.pile(10, self.char1)
+        call = self.call
+        call(CmdGib(), "5000 Taler an Char", "So viel hast du nicht.", caller=self.char2)
+        call(CmdGib(), "250 Taler an Char", "Du gibst Char 250 Taler.", caller=self.char2)
+        self.assertEqual(self.char2.contents[0].db.amount, 750)
+        (purse,) = self.char1.contents
+        self.assertEqual(purse.db.amount, 260)
+        call(
+            CmdGib(),
+            "Char 50 Taler",
+            "Char2 gibt dir 50 Taler.",
+            caller=self.char2,
+            receiver=self.char1,
+        )
+
+    def test_gib_with_the_receiver_first(self):
+        keeper = create_object(GermanCharacter, key="Wirt", location=self.room1)
+        keeper.set_grammar("m", "Wirte", "dick")
+        self.obj1.location = self.obj2.location = self.char2
+        call = self.call
+        call(
+            CmdGib(),
+            "dem dicken Wirt den Dolch",
+            "Du gibst dem dicken Wirt einen rostigen Dolch.",
+            caller=self.char2,
+        )
+        self.assertEqual(self.obj1.location, keeper)
+        call(CmdGib(), "Wirt Lampe", "Du gibst dem dicken Wirt eine Lampe.", caller=self.char2)
+        # several of the same, with a number
+        for _ in range(3):
+            create_object(GermanObject, key="Apfel", location=self.char2).set_grammar("m", "Äpfel")
+        call(CmdGib(), "Wirt 2 Äpfel", "Du gibst dem dicken Wirt zwei Äpfel.", caller=self.char2)
+        self.assertEqual(len(self.char2.contents), 1)
+        # nobody of that name here, or nothing named after them
+        usage = "Verwendung: gib <Gegenstand> an <Person>"
+        call(CmdGib(), "Anna Apfel", usage, caller=self.char2)
+        call(CmdGib(), "Wirt", usage, caller=self.char2)
+        call(
+            CmdGib(),
+            "Wirt Besen",
+            "Du trägst nichts bei dir, das 'Besen' heißt.",
             caller=self.char2,
         )
 
