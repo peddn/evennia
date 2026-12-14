@@ -13,7 +13,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `leg`          | `drop`       | alias `lege`                                         |
 | `gib`          | `give`       | alias `gebe`; `gib <thing> an <person>`              |
 | `besitz`       | `inventory`  | alias `bes`                                          |
-| `sag`          | `say`        | alias `sage`                                         |
+| `sag`          | `say`        | alias `sage`; `sag zu <person> <text>` addresses one |
 | `flüster`      | `whisper`    | alias `flüstere`; `flüster <person> = <text>`        |
 | `mime`         | `pose`       |                                                      |
 | `beschreibe`   | `setdesc`    |                                                      |
