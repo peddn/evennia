@@ -11,7 +11,7 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `schau`        | `look`       | aliases `schaue`, `sieh`, `betrachte`, `b`           |
 | `nimm`         | `get`        | alias `nehme`; `nimm 2 Äpfel` takes several          |
 | `leg`          | `drop`       | alias `lege`                                         |
-| `gib`          | `give`       | alias `gebe`; `gib <thing> an <person>`              |
+| `gib`          | `give`       | alias `gebe`; `gib <thing> an <person>` or `gib <person> <thing>` |
 | `besitz`       | `inventory`  | alias `bes`                                          |
 | `sag`          | `say`        | alias `sage`; `sag zu <person> <text>` addresses one |
 | `flüster`      | `whisper`    | alias `flüstere`; `flüster <person> = <text>`        |
@@ -32,6 +32,14 @@ rostigen Dolch, zwei Lampen und eine Truhe."
 | `hilfe`        | `help`       | character and account command; `?` stays with `help` |
 | `registriere`  | `create`     | before logging in, see Installation                  |
 | `grammatik`    | -            | builders set, show and remove an object's grammar    |
+
+`nimm`, `leg` and `gib` take a number: `nimm 2 Äpfel` moves two things of the
+same name. If the one thing found is a pile, an object that stands for many
+units like coins, the number takes a part of it: `gib Wirt 250 Taler`. A pile
+is any object with a method `split_off(number)`, which returns an object
+holding just that many units (itself for all of them, a new object next to it
+for fewer) or None if it has not that many. The commands name what they move
+before moving it, so a pile is free to merge with another where it arrives.
 
 The English commands stay available next to these. A command that shares
 an alias with another would replace it, so none of the German commands does:
