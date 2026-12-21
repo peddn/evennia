@@ -590,7 +590,8 @@ class CmdNimm(default_cmds.CmdGet):
         if not self.args:
             self.msg("Was willst du nehmen?")
             return
-        objs = caller.search(self.args, location=caller.location, stacked=self.number)
+        # of several things alike one is taken, without asking which
+        objs = caller.search(self.args, location=caller.location, stacked=self.number or 1)
         if not objs:
             return
         objs = make_iter(objs)
@@ -651,7 +652,7 @@ class CmdLeg(default_cmds.CmdDrop):
             location=caller,
             nofound_string=f"Du trägst nichts bei dir, das '{self.args}' heißt.",
             multimatch_string=f"Du trägst mehr als eines bei dir, das '{self.args}' heißt:",
-            stacked=self.number,
+            stacked=self.number or 1,
         )
         if not objs:
             return
@@ -719,7 +720,7 @@ class CmdGib(default_cmds.CmdGive):
             location=caller,
             nofound_string=f"Du trägst nichts bei dir, das '{what}' heißt.",
             multimatch_string=f"Du trägst mehr als eines bei dir, das '{what}' heißt:",
-            stacked=wanted,
+            stacked=wanted or 1,
         )
         if not to_give:
             return

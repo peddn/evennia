@@ -673,6 +673,22 @@ class TestGermanCommands(BaseEvenniaCommandTest):
         self.call(CmdNimm(), "2 Äpfel", "Du nimmst zwei rote Äpfel.", caller=self.char2)
         self.assertEqual(len(self.char2.contents), 2)
 
+    def test_of_several_alike_one_is_taken(self):
+        # without a number the commands do not ask which of two apples is meant
+        for _ in range(3):
+            create_object(GermanObject, key="Apfel", location=self.room1).set_grammar("m", "Äpfel")
+        call = self.call
+        call(CmdNimm(), "Apfel", "Du nimmst einen Apfel.", caller=self.char2)
+        call(CmdNimm(), "Apfel", "Du nimmst einen Apfel.", caller=self.char2)
+        self.assertEqual(len(self.char2.contents), 2)
+        call(CmdLeg(), "Apfel", "Du legst einen Apfel ab.", caller=self.char2)
+        call(CmdGib(), "Apfel an Char", "Du gibst Char einen Apfel.", caller=self.char2)
+        self.assertEqual(len(self.char2.contents), 0)
+        # things of different names are still asked about
+        create_object(GermanObject, key="Apfelkuchen", location=self.room1)
+        text = call(CmdNimm(), "Apfe", caller=self.char2)
+        self.assertNotIn("Du nimmst", text)
+
     def test_leg(self):
         self.obj1.location = self.char2
         self.call(CmdLeg(), "", "Was willst du ablegen?", caller=self.char2)
